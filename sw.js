@@ -1,16 +1,8 @@
-const CACHE_NAME = 'hajjaj-edu-v6';
+const CACHE_NAME = 'hajjaj-edu-v6-1';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
-  './css/app.css',
-  './js/config.js',
-  './js/auth.js',
-  './js/views.js',
-  './js/actions.js',
-  './js/suite.js',
-  './js/cloud.js',
-  './js/v6-features.js',
   './favicon.png',
   './icon-192.png',
   './icon-512.png',
@@ -37,11 +29,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
-
-  // Always prefer live network for Supabase API & storage
   if (req.url.includes('supabase.co')) return;
 
-  // Network-first for HTML navigation so updates land immediately
   if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {
     event.respondWith(
       fetch(req)
@@ -55,7 +44,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for static assets (CSS, JS, icons)
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;
