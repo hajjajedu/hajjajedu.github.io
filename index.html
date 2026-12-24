@@ -239,6 +239,25 @@ html.dark .theme-toggle-btn {
 }
 
   </style>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    .hajjaj-school-label {
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #0f2942;
+      box-shadow: 0 2px 6px rgba(15, 41, 66, 0.14);
+      direction: rtl;
+      white-space: nowrap;
+    }
+    .hajjaj-school-label::before { display: none; }
+    .leaflet-container { font-family: 'Cairo', system-ui, sans-serif; direction: ltr; }
+    .leaflet-popup-content { direction: rtl; text-align: right; font-family: 'Cairo', system-ui, sans-serif; }
+  </style>
 </head>
 <body class="min-h-screen antialiased">
 
@@ -6791,7 +6810,79 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
     }
 
     // --- Feature 8: Interactive Schools Status Map («خريطة حالة المدارس») ---
-    window.__mapStageFilter = 'all';
+    // Al-Hajjaj Subdistrict, Baiji District, Salah al-Din Governorate, Iraq
+    const HAJJAJ_CENTER = [34.8386, 43.5325];
+    const HAJJAJ_BOUNDS = [[34.77, 43.44], [34.91, 43.62]];
+    const HAJJAJ_OUTLINE = [
+      [34.872, 43.495], [34.878, 43.522], [34.865, 43.550], [34.842, 43.562],
+      [34.812, 43.558], [34.798, 43.538], [34.803, 43.505], [34.825, 43.485],
+      [34.852, 43.482]
+    ];
+    window.__mapStageFilter = window.__mapStageFilter || 'all';
+    window.__mapPickingSchoolId = null;
+    window.__hajjajMapInstance = null;
+
+    function getSchoolPinColor(status) {
+      if (status === 'red') return '#e11d48';
+      if (status === 'amber') return '#f59e0b';
+      return '#10b981';
+    }
+
+    function canEditSchoolLocation() {
+      return Boolean(currentUser && (currentUser.role === 'manager' || hasPerm('canManageEntities')));
+    }
+
+    function saveSchoolCoords(schoolId, lat, lng, rerender = false) {
+      const s = (state.schools || []).find(x => x.id === schoolId);
+      if (!s) return;
+      s.lat = Number(Number(lat).toFixed(6));
+      s.lng = Number(Number(lng).toFixed(6));
+      s.locationUpdatedAt = nowStr();
+      addAudit('تحديث موقع مدرسة على الخارطة', `${s.name}: ${s.lat}, ${s.lng}`);
+      saveState();
+      showToast(`تم تثبيت موقع «${s.name}» على الخارطة بنجاح`);
+      if (rerender) renderSchoolsMapView(document.getElementById('main-content'));
+    }
+
+    function clearSchoolCoords(schoolId) {
+      const s = (state.schools || []).find(x => x.id === schoolId);
+      if (!s) return;
+      delete s.lat;
+      delete s.lng;
+      addAudit('إزالة موقع مدرسة من الخارطة', `${s.name}`);
+      saveState();
+      showToast(`تم إلغاء تثبيت موقع «${s.name}»`);
+      renderSchoolsMapView(document.getElementById('main-content'));
+    }
+
+    function startPickingSchoolLocation(schoolId) {
+      if (!canEditSchoolLocation()) {
+        showToast('تعديل مواقع المدارس متاح لمدير القسم أو من يملك صلاحية إدارة المدارس', 'error');
+        return;
+      }
+      window.__mapPickingSchoolId = schoolId || null;
+      const hint = document.getElementById('map-pick-hint');
+      const s = (state.schools || []).find(x => x.id === schoolId);
+      if (hint) {
+        if (s) {
+          hint.classList.remove('hidden');
+          hint.innerHTML = `انقر الآن على موقع <strong>«${escapeHtml(s.name)}»</strong> داخل حدود ناحية الحجاج لتثبيت الدبوس. <button type="button" onclick="cancelPickingSchoolLocation()" class="underline font-extrabold mr-2">إلغاء</button>`;
+        } else {
+          hint.classList.add('hidden');
+        }
+      }
+      const sel = document.getElementById('map-pick-select');
+      if (sel) sel.value = schoolId || '';
+      const mapEl = document.getElementById('hajjaj-real-map');
+      if (mapEl) mapEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function cancelPickingSchoolLocation() {
+      window.__mapPickingSchoolId = null;
+      const hint = document.getElementById('map-pick-hint');
+      if (hint) hint.classList.add('hidden');
+    }
+
     function renderSchoolsMapView(container) {
       const stageF = window.__mapStageFilter || 'all';
       const activeSch = (state.schools || []).filter(s => s.active !== false && (stageF === 'all' || s.stage === stageF));
@@ -6800,40 +6891,201 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const overdue = letters.filter(isOverdue).length;
         const unread = (state.circulars || []).filter(c => !((c.readBy || []).includes(s.id) || (c.readBy || []).includes(s.name))).length;
         const status = overdue > 0 ? 'red' : (unread > 0 ? 'amber' : 'green');
-        return { s, overdue, unread, status };
+        const hasCoords = typeof s.lat === 'number' && typeof s.lng === 'number' && !isNaN(s.lat) && !isNaN(s.lng);
+        return { s, overdue, unread, status, hasCoords };
       });
       const counts = {
         green: enriched.filter(x => x.status === 'green').length,
         amber: enriched.filter(x => x.status === 'amber').length,
-        red: enriched.filter(x => x.status === 'red').length
+        red: enriched.filter(x => x.status === 'red').length,
+        pinned: enriched.filter(x => x.hasCoords).length
       };
+      const editable = canEditSchoolLocation();
+
       container.innerHTML = `
-        <div class="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
-            <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">ملتزمة: ${counts.green}</span>
-            <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800">قيد المتابعة: ${counts.amber}</span>
-            <span class="px-3 py-1 rounded-full bg-rose-100 text-rose-800">متأخرة: ${counts.red}</span>
+        <div class="glass-card rounded-2xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+              <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">ملتزمة: ${counts.green}</span>
+              <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800">قيد المتابعة: ${counts.amber}</span>
+              <span class="px-3 py-1 rounded-full bg-rose-100 text-rose-800">متأخرة: ${counts.red}</span>
+              <span class="px-3 py-1 rounded-full bg-sky-100 text-sky-800">مثبّتة على الخارطة: ${counts.pinned}/${enriched.length}</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5 text-xs">
+              ${['all', 'ابتدائية', 'متوسطة', 'ثانوية'].map(st => `<button type="button" onclick="window.__mapStageFilter='${st}'; renderSchoolsMapView(document.getElementById('main-content'));" class="px-3 py-1.5 rounded-xl font-bold ${stageF === st ? 'bg-[#0f2942] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${st === 'all' ? 'كل المراحل' : st}</button>`).join('')}
+            </div>
           </div>
-          <div class="flex flex-wrap gap-1.5 text-xs">
-            ${['all', 'ابتدائية', 'متوسطة', 'ثانوية'].map(st => `<button type="button" onclick="window.__mapStageFilter='${st}'; renderSchoolsMapView(document.getElementById('main-content'));" class="px-3 py-1.5 rounded-xl font-bold ${stageF === st ? 'bg-[#0f2942] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${st === 'all' ? 'كل المراحل' : st}</button>`).join('')}
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-xs">
+            <div class="text-slate-600 font-bold">
+              الحدود الجغرافية: <span class="text-[#0f2942]">ناحية الحجاج — قضاء بيجي — محافظة صلاح الدين</span>
+            </div>
+            ${editable ? `
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="map-pick-select" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none max-w-[240px]">
+                  <option value="">اختر مدرسة لتثبيت موقعها...</option>
+                  ${enriched.map(x => `<option value="${x.s.id}">${escapeHtml(x.s.name)} ${x.hasCoords ? '✓' : '(غير مثبّتة)'}</option>`).join('')}
+                </select>
+                <button type="button" onclick="startPickingSchoolLocation(document.getElementById('map-pick-select').value)" class="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold">تحديد الموقع بالنقر</button>
+                <button type="button" id="map-toggle-layer-btn" class="px-3 py-1.5 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white font-bold">قمر صناعي</button>
+              </div>
+            ` : `
+              <button type="button" id="map-toggle-layer-btn" class="px-3 py-1.5 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white font-bold">قمر صناعي</button>
+            `}
+          </div>
+
+          <div id="map-pick-hint" class="hidden px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold"></div>
+        </div>
+
+        <div class="glass-card rounded-2xl overflow-hidden border border-slate-200">
+          <div id="hajjaj-real-map" class="w-full h-[460px] bg-slate-100 flex items-center justify-center text-slate-500 text-xs font-bold">
+            جاري تحميل خارطة ناحية الحجاج...
+          </div>
+          <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+            <span>${editable ? 'يمكنك اختيار أي مدرسة والنقر على الخارطة لتثبيتها، أو سحب الدبوس مباشرة إلى مكان المدرسة الصحيح (يُحفظ ويتزامن تلقائياً).' : 'اضغط على أي دبوس لعرض اسم المدرسة وملفها وتفاصيلها.'}</span>
+            <span class="font-mono text-slate-400">34.8386°N, 43.5325°E</span>
           </div>
         </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
           ${enriched.length === 0 ? '<div class="col-span-full glass-card rounded-2xl p-8 text-center text-slate-400 text-sm">لا توجد مدارس فعّالة ضمن هذه الفئة.</div>' : enriched.map(item => `
-            <button type="button" onclick="openSchoolProfileModal('${item.s.id}')" class="text-right glass-card rounded-2xl p-4 hover:shadow-md transition border-r-4 ${item.status === 'red' ? 'border-r-rose-500' : (item.status === 'amber' ? 'border-r-amber-400' : 'border-r-emerald-500')}">
+            <div class="glass-card rounded-2xl p-4 hover:shadow-md transition border-r-4 ${item.status === 'red' ? 'border-r-rose-500' : (item.status === 'amber' ? 'border-r-amber-400' : 'border-r-emerald-500')} space-y-2">
               <div class="flex items-start justify-between gap-2">
-                <div class="font-extrabold text-xs text-slate-900 leading-5">${escapeHtml(item.s.name)}</div>
+                <button type="button" onclick="openSchoolProfileModal('${item.s.id}')" class="text-right font-extrabold text-xs text-slate-900 leading-5 hover:text-teal-700">${escapeHtml(item.s.name)}</button>
                 <span class="w-3 h-3 rounded-full shrink-0 mt-1 ${item.status === 'red' ? 'bg-rose-500' : (item.status === 'amber' ? 'bg-amber-400' : 'bg-emerald-500')}"></span>
               </div>
-              <div class="text-[11px] text-slate-500 mt-1">${escapeHtml(item.s.stage || '')}</div>
-              <div class="flex flex-wrap gap-1.5 mt-2.5 text-[10px] font-bold">
+              <div class="flex items-center justify-between text-[11px] text-slate-500">
+                <span>${escapeHtml(item.s.stage || '')}</span>
+                ${item.hasCoords ? `<span class="text-emerald-700 font-bold">مثبّتة ✓</span>` : `<span class="text-slate-400">بدون موقع</span>`}
+              </div>
+              <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
                 ${item.overdue > 0 ? `<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700">متأخر: ${item.overdue}</span>` : ''}
                 ${item.unread > 0 ? `<span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800">تعميم غير مقروء: ${item.unread}</span>` : ''}
                 ${item.overdue === 0 && item.unread === 0 ? `<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">مكتملة المتابعة</span>` : ''}
               </div>
-            </button>`).join('')}
+              <div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100 text-[10px] font-bold">
+                ${editable ? `<button type="button" onclick="startPickingSchoolLocation('${item.s.id}')" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800">${item.hasCoords ? 'نقل الموقع' : 'تحديد على الخارطة'}</button>` : ''}
+                ${item.hasCoords ? `<button type="button" onclick="focusSchoolOnMap('${item.s.id}')" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800">عرض على الخارطة</button>` : ''}
+                ${editable && item.hasCoords ? `<button type="button" onclick="clearSchoolCoords('${item.s.id}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700">إزالة</button>` : ''}
+              </div>
+            </div>`).join('')}
         </div>
       `;
+
+      setTimeout(() => initHajjajRealMap(enriched, editable), 60);
+    }
+
+    function focusSchoolOnMap(schoolId) {
+      const s = (state.schools || []).find(x => x.id === schoolId);
+      if (!s || typeof s.lat !== 'number' || typeof s.lng !== 'number') return;
+      const mapEl = document.getElementById('hajjaj-real-map');
+      if (mapEl) mapEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (window.__hajjajMapInstance) {
+        window.__hajjajMapInstance.setView([s.lat, s.lng], 16, { animate: true });
+      }
+    }
+
+    function initHajjajRealMap(enriched, editable) {
+      const mapEl = document.getElementById('hajjaj-real-map');
+      if (!mapEl) return;
+      if (typeof L === 'undefined') {
+        mapEl.innerHTML = 'تعذر تحميل خريطة OpenStreetMap — تأكد من الاتصال بالإنترنت وأعد المحاولة.';
+        return;
+      }
+      if (window.__hajjajMapInstance) {
+        try { window.__hajjajMapInstance.remove(); } catch (e) {}
+        window.__hajjajMapInstance = null;
+      }
+      mapEl.innerHTML = '';
+
+      const map = L.map('hajjaj-real-map', {
+        center: HAJJAJ_CENTER,
+        zoom: 13,
+        minZoom: 12,
+        maxZoom: 19,
+        maxBounds: HAJJAJ_BOUNDS,
+        maxBoundsViscosity: 0.9
+      });
+      window.__hajjajMapInstance = map;
+
+      const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap'
+      });
+      const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        attribution: '© Esri World Imagery'
+      });
+
+      let usingSat = false;
+      streetLayer.addTo(map);
+      const toggleBtn = document.getElementById('map-toggle-layer-btn');
+      if (toggleBtn) {
+        toggleBtn.onclick = () => {
+          usingSat = !usingSat;
+          if (usingSat) {
+            map.removeLayer(streetLayer);
+            satLayer.addTo(map);
+            toggleBtn.textContent = 'خريطة شوارع';
+          } else {
+            map.removeLayer(satLayer);
+            streetLayer.addTo(map);
+            toggleBtn.textContent = 'قمر صناعي';
+          }
+        };
+      }
+
+      // Approximate boundary outline for Al-Hajjaj subdistrict
+      L.polygon(HAJJAJ_OUTLINE, {
+        color: '#0f2942',
+        weight: 2,
+        dashArray: '6,6',
+        fillColor: '#0d9488',
+        fillOpacity: 0.05
+      }).addTo(map).bindTooltip('حدود ناحية الحجاج — قضاء بيجي', { direction: 'top', sticky: true });
+
+      enriched.filter(x => x.hasCoords).forEach(item => {
+        const color = getSchoolPinColor(item.status);
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="width:18px;height:18px;border-radius:9999px;background:${color};border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>`,
+          iconSize: [18, 18],
+          iconAnchor: [9, 9]
+        });
+        const marker = L.marker([item.s.lat, item.s.lng], { icon, draggable: editable }).addTo(map);
+        marker.bindTooltip(escapeHtml(item.s.name), {
+          permanent: true,
+          direction: 'top',
+          offset: [0, -10],
+          className: 'hajjaj-school-label'
+        });
+        marker.bindPopup(`
+          <div style="min-width:190px;line-height:1.7;">
+            <div style="font-weight:800;font-size:13px;color:#0f2942;">${escapeHtml(item.s.name)}</div>
+            <div style="font-size:11px;color:#475569;">${escapeHtml(item.s.stage || '')} • ${item.overdue > 0 ? 'متأخرة (' + item.overdue + ')' : (item.unread > 0 ? 'قيد المتابعة' : 'ملتزمة')}</div>
+            <div style="font-size:10px;color:#64748b;direction:ltr;text-align:right;margin-top:4px;">${item.s.lat.toFixed(5)}, ${item.s.lng.toFixed(5)}</div>
+            <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+              <button type="button" onclick="openSchoolProfileModal('${item.s.id}')" style="background:#0f2942;color:#fff;padding:4px 8px;border-radius:8px;font-size:11px;font-weight:700;border:none;cursor:pointer;">ملف المدرسة</button>
+              <a href="https://www.google.com/maps?q=${item.s.lat},${item.s.lng}" target="_blank" rel="noopener" style="background:#0d9488;color:#fff;padding:4px 8px;border-radius:8px;font-size:11px;font-weight:700;text-decoration:none;">خرائط Google</a>
+            </div>
+          </div>
+        `);
+        if (editable) {
+          marker.on('dragend', ev => {
+            const pos = ev.target.getLatLng();
+            saveSchoolCoords(item.s.id, pos.lat, pos.lng, false);
+          });
+        }
+      });
+
+      map.on('click', ev => {
+        if (!editable || !window.__mapPickingSchoolId) return;
+        const targetId = window.__mapPickingSchoolId;
+        window.__mapPickingSchoolId = null;
+        saveSchoolCoords(targetId, ev.latlng.lat, ev.latlng.lng, true);
+      });
+
+      setTimeout(() => { try { map.invalidateSize(); } catch (e) {} }, 150);
     }
 
     // --- Feature 9: Supervisor Field Visits Log («دفتر زيارات المشرفين») ---
