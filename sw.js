@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hajjaj-edu-v7-3';
+const CACHE_NAME = 'hajjaj-edu-v7-5';
 const APP_SHELL = [
   './',
   './index.html',
@@ -6,7 +6,9 @@ const APP_SHELL = [
   './favicon.png',
   './icon-192.png',
   './icon-512.png',
-  './apple-touch-icon.png'
+  './apple-touch-icon.png',
+  './iraq_eagle.png',
+  './saladin_emblem.png'
 ];
 
 self.addEventListener('install', (event) => {

@@ -6571,29 +6571,185 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       { id: 'committee', title: 'تشكيل لجنة إدارية', subject: 'أمر إداري بتشكيل لجنة', body: (d) => `تقرر تشكيل لجنة في (${d.place}) برئاسة (${d.emp}) ومهمتها (${d.ref || 'تنفيذ المهام الموكلة'}) على أن تنجز أعمالها وترفع محضرها خلال المدة المقررة اعتباراً من (${d.date}).` }
     ];
 
+    function getAllSmartTemplates() {
+      const customs = Array.isArray(state.settings.customSmartTemplates) ? state.settings.customSmartTemplates : [];
+      const mapped = customs.map(c => ({
+        id: c.id,
+        title: c.title,
+        subject: c.subject,
+        isCustom: true,
+        rawBody: c.body || '',
+        body: (d) => String(c.body || '')
+          .replace(/\{emp\}/g, d.emp)
+          .replace(/\{place\}/g, d.place)
+          .replace(/\{date\}/g, d.date)
+          .replace(/\{ref\}/g, d.ref || '—')
+      }));
+      return [...V7_SMART_TEMPLATES, ...mapped];
+    }
+
+    function insertPlaceholderIntoSoTpl(tag) {
+      const ta = document.getElementById('cs-body');
+      if (!ta) return;
+      const start = ta.selectionStart || 0;
+      const end = ta.selectionEnd || 0;
+      ta.value = ta.value.slice(0, start) + tag + ta.value.slice(end);
+      ta.focus();
+      ta.selectionStart = ta.selectionEnd = start + tag.length;
+    }
+
+    function openSmartTemplateModal(editId = '') {
+      if (!Array.isArray(state.settings.customSmartTemplates)) state.settings.customSmartTemplates = [];
+      const existing = editId ? state.settings.customSmartTemplates.find(x => x.id === editId) : null;
+      openModal(existing ? 'تعديل قالب أمر إداري' : 'إضافة قالب أمر إداري جديد', `
+        <form id="custom-so-tpl-form" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">اسم القالب (يظهر في القائمة)</label>
+            <input id="cs-title" type="text" required value="${escapeHtml(existing ? existing.title : '')}" placeholder="مثال: أمر إداري بالتكليف" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">موضوع الكتاب (يظهر بعد م/)</label>
+            <input id="cs-subject" type="text" required value="${escapeHtml(existing ? existing.subject : '')}" placeholder="مثال: أمر إداري بالتكليف بالمهام" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label class="text-xs font-bold text-slate-700">نص صيغة الكتاب الرسمي</label>
+              <div class="flex flex-wrap gap-1 text-[10px] font-bold">
+                <button type="button" onclick="insertPlaceholderIntoSoTpl('{emp}')" class="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100">+ اسم الموظف</button>
+                <button type="button" onclick="insertPlaceholderIntoSoTpl('{place}')" class="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100">+ المدرسة/الشعبة</button>
+                <button type="button" onclick="insertPlaceholderIntoSoTpl('{date}')" class="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100">+ التاريخ</button>
+                <button type="button" onclick="insertPlaceholderIntoSoTpl('{ref}')" class="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100">+ تفاصيل إضافية</button>
+              </div>
+            </div>
+            <textarea id="cs-body" rows="5" required placeholder="اكتب الصيغة الرسمية واستخدم الأزرار أعلاه لإدراج اسم الموظف أو المدرسة أو التاريخ تلقائياً..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm leading-7 outline-none focus:border-teal-600">${escapeHtml(existing ? existing.body : '')}</textarea>
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold">إلغاء</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold">${existing ? 'حفظ تعديلات القالب' : 'حفظ القالب الجديد'}</button>
+          </div>
+        </form>
+      `);
+      document.getElementById('custom-so-tpl-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const title = document.getElementById('cs-title').value.trim();
+        const subject = document.getElementById('cs-subject').value.trim();
+        const body = document.getElementById('cs-body').value.trim();
+        if (existing) {
+          existing.title = title;
+          existing.subject = subject;
+          existing.body = body;
+          addAudit('تعديل قالب أمر إداري', title);
+        } else {
+          state.settings.customSmartTemplates.push({
+            id: 'cs_' + Date.now(),
+            title,
+            subject,
+            body
+          });
+          addAudit('إضافة قالب أمر إداري', title);
+        }
+        saveState();
+        closeModal();
+        showToast(existing ? 'تم تعديل القالب بنجاح' : 'تمت إضافة القالب الجديد بنجاح');
+        renderSmartOrdersView(document.getElementById('main-content'));
+      });
+    }
+
+    function deleteCustomSmartTemplate(tplId) {
+      if (!Array.isArray(state.settings.customSmartTemplates)) return;
+      const target = state.settings.customSmartTemplates.find(x => x.id === tplId);
+      if (!target) return;
+      if (!confirm(`هل تريد حذف القالب «${target.title}»؟`)) return;
+      state.settings.customSmartTemplates = state.settings.customSmartTemplates.filter(x => x.id !== tplId);
+      addAudit('حذف قالب أمر إداري', target.title);
+      saveState();
+      showToast('تم حذف القالب');
+      renderSmartOrdersView(document.getElementById('main-content'));
+    }
+
+    function formatSlashDate(isoStr) {
+      if (!isoStr) return '';
+      const parts = String(isoStr).split('-');
+      if (parts.length === 3) return `${parts[0]}/${parts[1]}/${parts[2]}`;
+      return isoStr;
+    }
+
+    function printOfficialSmartOrder() {
+      const box = document.getElementById('so-official-paper');
+      if (!box) { window.print(); return; }
+      const win = window.open('', '_blank', 'width=900,height=1100');
+      if (!win) { window.print(); return; }
+      const baseHref = window.location.href.replace(/[^/]*$/, '');
+      win.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><base href="${baseHref}"><title>أمر إداري - قسم تربية الحجاج</title>
+        <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&display=swap" rel="stylesheet">
+        <style>
+          @page { size: A4; margin: 14mm; }
+          body { font-family: 'Cairo', Arial, sans-serif; margin: 0; padding: 0; background: #fff; color: #000; direction: rtl; }
+          .paper { position: relative; width: 100%; min-height: 265mm; display: flex; flex-direction: column; justify-content: space-between; }
+          .wm { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0; }
+          .wm img { width: 340px; height: 340px; object-fit: contain; opacity: 0.14; }
+          .layer { position: relative; z-index: 1; }
+          .hdr { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 10px; }
+          .hdr-col { width: 33.3%; font-size: 13px; font-weight: 800; line-height: 1.9; }
+          .hdr-right { text-align: center; }
+          .hdr-center { text-align: center; display: flex; align-items: center; justify-content: center; padding-top: 2px; }
+          .hdr-left { text-align: right; }
+          .diamond-rule { display: flex; align-items: center; margin: 4px 0 18px; }
+          .diamond-rule::before, .diamond-rule::after { content: '◆'; font-size: 11px; color: #000; line-height: 1; }
+          .diamond-rule span { flex: 1; border-top: 2px solid #000; margin: 0 2px; }
+          .recipient { font-size: 15px; font-weight: 800; margin-bottom: 18px; }
+          .subj { text-align: center; font-size: 16px; font-weight: 800; text-decoration: underline; text-underline-offset: 5px; margin: 10px 0 18px; }
+          .greet { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
+          .body-txt { font-size: 15px; font-weight: 600; line-height: 2.2; white-space: pre-line; text-align: justify; }
+          .closing { text-align: center; font-size: 15px; font-weight: 800; margin-top: 36px; }
+          .bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 34px; }
+          .bottom-right { font-size: 12.5px; line-height: 1.85; }
+          .bottom-left { text-align: center; min-width: 190px; font-size: 15px; font-weight: 800; line-height: 1.9; }
+          .att-title { font-weight: 800; text-decoration: underline; margin-bottom: 4px; }
+          ul.clean-list { margin: 2px 0 0; padding-right: 18px; list-style: disc; font-weight: 700; }
+        </style></head><body><div class="paper">${box.innerHTML}</div></body></html>`);
+      win.document.close();
+      win.focus();
+      setTimeout(() => { win.print(); }, 450);
+    }
+
     function renderSmartOrdersView(container) {
-      const first = V7_SMART_TEMPLATES[0];
+      const allTemplates = getAllSmartTemplates();
+      const first = allTemplates[0];
       const defaultBookNo = String(state.settings.nextOutgoingNo || 1);
-      const defaultMinistry = state.settings.ministryLine || 'وزارة التربية — المديرية العامة للتربية';
       const defaultDept = state.settings.departmentName || 'قسم تربية الحجاج';
-      const defaultManager = state.settings.managerName || 'مدير القسم';
+      const defaultManagerName = (state.settings.managerName && state.settings.managerName !== 'مدير القسم')
+        ? state.settings.managerName
+        : 'جمال ناصر حسين';
+      const defaultManagerTitle = 'مدير قسم تربية الحجاج';
+      const defaultUnit = 'الشعبة الإدارية';
+      const defaultRecipient = 'كافة المدارس والجهات المعنية';
+      const defaultCC = 'الأرشيف\nوحدة الأبنية المدرسية';
+
       container.innerHTML = `
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div class="lg:col-span-6 glass-card rounded-2xl p-5 space-y-4">
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          <div class="xl:col-span-5 glass-card rounded-2xl p-5 space-y-3.5">
             <div class="flex items-center justify-between gap-2">
               <h3 class="text-sm font-extrabold text-slate-900">تعبئة بيانات الأمر الإداري</h3>
               <button type="button" id="so-reset-tpl-btn" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">إعادة توليد من القالب</button>
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">نوع القالب</label>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <label class="text-xs font-bold text-slate-700">نوع القالب</label>
+                <div class="flex items-center gap-1.5 text-[11px] font-bold">
+                  <button type="button" onclick="openSmartTemplateModal()" class="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white">+ إضافة أمر جديد</button>
+                  <button type="button" id="so-edit-tpl-btn" class="hidden px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800">تعديل</button>
+                  <button type="button" id="so-del-tpl-btn" class="hidden px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700">حذف</button>
+                </div>
+              </div>
               <select id="so-tpl" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
-                ${V7_SMART_TEMPLATES.map(t => `<option value="${t.id}">${escapeHtml(t.title)}</option>`).join('')}
+                ${allTemplates.map(t => `<option value="${t.id}">${escapeHtml(t.title)}${t.isCustom ? ' ★' : ''}</option>`).join('')}
               </select>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">العدد (رقم الصادر)</label>
-                <input id="so-bookno" type="text" value="${escapeHtml(defaultBookNo)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600 font-mono" />
+                <label class="block text-xs font-bold text-slate-700 mb-1">العدد</label>
+                <input id="so-bookno" type="text" value="${escapeHtml(defaultBookNo)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none font-mono" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
@@ -6601,10 +6757,14 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               </div>
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">اسم الموظف / رئيس اللجنة</label>
-              <input id="so-emp" type="text" placeholder="الاسم الثلاثي" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+              <label class="block text-xs font-bold text-slate-700 mb-1">إلى // (الجهة الموجّه إليها الأمر)</label>
+              <input id="so-recipient" type="text" value="${escapeHtml(defaultRecipient)}" placeholder="مثال: المديرية العامة لتربية صلاح الدين / كافة المدارس..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">اسم الموظف / رئيس اللجنة</label>
+                <input id="so-emp" type="text" placeholder="الاسم الثلاثي" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+              </div>
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">المدرسة / الشعبة</label>
                 <input id="so-place" list="so-places-list" placeholder="اختر أو اكتب..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
@@ -6613,42 +6773,60 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                   ${(state.divisions || []).map(d => `<option value="${escapeHtml(d.name)}">`).join('')}
                 </datalist>
               </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">تفاصيل إضافية (رقم كتاب / أيام / مهمة)</label>
-                <input id="so-ref" type="text" placeholder="اختياري..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
-              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">تفاصيل إضافية (رقم كتاب / أيام / مهمة اللجنة)</label>
+              <input id="so-ref" type="text" placeholder="اختياري..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
             </div>
 
-            <div class="pt-2 border-t border-slate-200 space-y-3">
+            <div class="pt-2 border-t border-slate-200 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-extrabold text-teal-800">تعديل نص الكتاب والترويسة بحرية</span>
+                <span class="text-xs font-extrabold text-teal-800">تعديل نص الأمر الإداري بحرية</span>
                 <span id="so-custom-badge" class="hidden px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">معدّل يدوياً</span>
               </div>
               <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">الموضوع (عنوان الكتاب)</label>
-                <input id="so-subject-edit" type="text" value="${escapeHtml(first.subject)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+                <label class="block text-xs font-bold text-slate-700 mb-1">الموضوع (م/ ...)</label>
+                <input id="so-subject-edit" type="text" value="أمر إداري" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
               </div>
               <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">نص الكتاب الرسمي (قابل للتعديل الكامل)</label>
+                <label class="block text-xs font-bold text-slate-700 mb-1">نص الأمر الإداري</label>
                 <textarea id="so-body-edit" rows="4" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm leading-7 outline-none focus:border-teal-600"></textarea>
               </div>
               <details class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                <summary class="text-xs font-bold text-slate-700 cursor-pointer select-none">تعديل الترويسة واسم الموقّع</summary>
+                <summary class="text-xs font-bold text-slate-700 cursor-pointer select-none">تعديل الترويسة، المرافقات، صورة عنه، والتوقيع</summary>
                 <div class="grid grid-cols-1 gap-2.5 mt-3">
                   <div>
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">سطر الوزارة / المديرية</label>
-                    <input id="so-ministry" type="text" value="${escapeHtml(defaultMinistry)}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white" />
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">اسم الوحدة / الشعبة (تحت قسم تربية الحجاج)</label>
+                    <input id="so-unit" type="text" value="${escapeHtml(defaultUnit)}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white" />
                   </div>
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label class="block text-[11px] font-bold text-slate-600 mb-1">اسم القسم</label>
-                      <input id="so-dept" type="text" value="${escapeHtml(defaultDept)}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white" />
+                      <label class="block text-[11px] font-bold text-slate-600 mb-1">اسم المدير الموقّع</label>
+                      <input id="so-signer" type="text" value="${escapeHtml(defaultManagerName)}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white" />
                     </div>
                     <div>
-                      <label class="block text-[11px] font-bold text-slate-600 mb-1">اسم / صفة الموقّع</label>
-                      <input id="so-signer" type="text" value="${escapeHtml(defaultManager)}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white" />
+                      <label class="block text-[11px] font-bold text-slate-600 mb-1">المنصب تحت الاسم</label>
+                      <input id="so-signer-title" type="text" value="${escapeHtml(defaultManagerTitle)}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white" />
                     </div>
                   </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-600 mb-1">المرافقات (كل سطر نقطة، اختياري)</label>
+                      <textarea id="so-attachments" rows="2" placeholder="جدول" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white"></textarea>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-600 mb-1">صورة عنه إلى (كل سطر نقطة)</label>
+                      <textarea id="so-cc" rows="2" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white">${escapeHtml(defaultCC)}</textarea>
+                    </div>
+                  </div>
+                  <label class="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
+                    <input id="so-show-wm" type="checkbox" checked class="rounded border-slate-300" />
+                    <span>إظهار العلامة المائية لمديرية تربية صلاح الدين بالخلفية</span>
+                  </label>
+                  <label class="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
+                    <input id="so-show-greet" type="checkbox" checked class="rounded border-slate-300" />
+                    <span>إظهار عبارة «تحية طيبة:» و «مع التقدير.»</span>
+                  </label>
                 </div>
               </details>
             </div>
@@ -6657,26 +6835,82 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               <input id="so-seal" type="checkbox" class="rounded border-slate-300" />
               <span>ختم وتوقيع إلكتروني عند الإصدار (يتطلب رمز PIN)</span>
             </label>
-            <button type="button" id="so-issue-btn" class="w-full py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-extrabold">اعتماد وإصدار كصادر رسمي</button>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button type="button" id="so-issue-btn" class="w-full py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-extrabold">اعتماد وإصدار كصادر رسمي</button>
+              <button type="button" onclick="printOfficialSmartOrder()" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold">طباعة الأمر الإداري (A4)</button>
+            </div>
             <button type="button" onclick="openSetSealPinModal()" class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">إعداد / تغيير رمز PIN للختم الإلكتروني</button>
           </div>
 
-          <div class="lg:col-span-6 official-letter rounded-2xl p-6 space-y-4">
-            <div class="text-center border-b-2 border-[#0f2942] pb-3">
-              <p id="so-pv-ministry" class="text-[11px] font-bold text-teal-700">${escapeHtml(defaultMinistry)}</p>
-              <h4 id="so-pv-dept" class="text-base font-extrabold text-slate-900">${escapeHtml(defaultDept)}</h4>
-            </div>
-            <div class="flex justify-between text-xs text-slate-600">
-              <span>العدد: <strong id="so-pv-bookno" class="font-mono">${escapeHtml(defaultBookNo)}</strong></span>
-              <span>التاريخ: <strong id="so-pv-date">${todayDateStr()}</strong></span>
-            </div>
-            <div class="text-center text-sm font-extrabold text-slate-900" id="so-pv-subj">م/ ${escapeHtml(first.subject)}</div>
-            <p id="so-pv-body" class="text-sm text-slate-800 leading-8 whitespace-pre-line"></p>
-            <div class="pt-6 flex justify-between items-end text-xs">
-              <div id="so-pv-qr"></div>
-              <div class="text-center">
-                <div id="so-pv-signer" class="font-extrabold text-[#0f2942]">${escapeHtml(defaultManager)}</div>
-                <div class="text-[10px] text-slate-400">معاينة رسمية</div>
+          <div class="xl:col-span-7">
+            <div class="bg-white rounded-2xl shadow-lg border border-slate-300 p-6 sm:p-8 text-black relative overflow-hidden" style="min-height: 760px;">
+              <div id="so-official-paper" class="relative flex flex-col justify-between" style="min-height: 700px;">
+                <div id="so-pv-wm" class="wm pointer-events-none flex items-center justify-center" style="position:absolute;inset:0;z-index:0;">
+                  <img src="./saladin_emblem.png" alt="" style="width:320px;height:320px;object-fit:contain;opacity:0.14;" />
+                </div>
+
+                <div class="layer relative z-10">
+                  <!-- Top 3-column official header -->
+                  <div class="hdr flex items-start justify-between gap-2 pb-2">
+                    <div class="hdr-col hdr-right w-1/3 text-center text-[11px] sm:text-xs font-extrabold leading-6">
+                      <div>جمهورية العراق</div>
+                      <div>وزارة التربية</div>
+                      <img src="./saladin_emblem.png" alt="شعار تربية صلاح الدين" class="mx-auto mt-1" style="width:62px;height:62px;object-fit:contain;" />
+                    </div>
+                    <div class="hdr-col hdr-center w-1/3 flex items-center justify-center pt-1">
+                      <img src="./iraq_eagle.png" alt="شعار جمهورية العراق" style="width:58px;height:78px;object-fit:contain;" />
+                    </div>
+                    <div class="hdr-col hdr-left w-1/3 text-right text-[10px] sm:text-[11px] font-extrabold leading-6">
+                      <div>المديرية العامة لتربية محافظة صلاح الدين</div>
+                      <div>قســــم تربيــــة الحجــــاج</div>
+                      <div id="so-pv-unit">${escapeHtml(defaultUnit)}</div>
+                      <div>العدد: <span id="so-pv-bookno" class="font-mono">${escapeHtml(defaultBookNo)}</span></div>
+                      <div>التاريخ: <span id="so-pv-date" dir="ltr">${formatSlashDate(todayDateStr())}</span></div>
+                    </div>
+                  </div>
+
+                  <!-- Diamond horizontal divider -->
+                  <div class="diamond-rule flex items-center my-2">
+                    <span class="flex-1 border-t-2 border-black mx-0.5"></span>
+                  </div>
+
+                  <!-- Recipient line -->
+                  <div class="recipient text-xs sm:text-sm font-extrabold mb-5">
+                    إلى // <span id="so-pv-recipient">${escapeHtml(defaultRecipient)}</span>
+                  </div>
+
+                  <!-- Centered underlined subject -->
+                  <div id="so-pv-subj" class="subj text-center text-sm sm:text-base font-extrabold underline underline-offset-4 mb-5">م/ أمر إداري</div>
+
+                  <!-- Greeting -->
+                  <div id="so-pv-greet" class="greet text-xs sm:text-sm font-bold mb-3">تحية طيبة:</div>
+
+                  <!-- Body text -->
+                  <p id="so-pv-body" class="body-txt text-xs sm:text-sm font-semibold leading-8 whitespace-pre-line text-justify"></p>
+
+                  <!-- Closing -->
+                  <div id="so-pv-closing" class="closing text-center text-xs sm:text-sm font-extrabold mt-8">مع التقدير.</div>
+                </div>
+
+                <!-- Bottom area: Attachments + CC (right), Signatory (left), QR (center) -->
+                <div class="layer relative z-10 bottom flex items-end justify-between gap-4 mt-10 pt-4">
+                  <div class="bottom-right text-[11px] leading-6 space-y-3">
+                    <div id="so-pv-att-wrap" class="hidden">
+                      <div class="att-title font-extrabold underline">المرافقات</div>
+                      <ul id="so-pv-att-list" class="clean-list list-disc pr-4 font-bold"></ul>
+                    </div>
+                    <div id="so-pv-cc-wrap">
+                      <div class="font-extrabold">صورة عنه إلى:</div>
+                      <ul id="so-pv-cc-list" class="clean-list list-disc pr-4 font-bold"></ul>
+                    </div>
+                  </div>
+                  <div id="so-pv-qr" class="shrink-0 opacity-90"></div>
+                  <div class="bottom-left text-center text-xs sm:text-sm font-extrabold leading-7 min-w-[150px]">
+                    <div id="so-pv-signer">${escapeHtml(defaultManagerName)}</div>
+                    <div id="so-pv-signer-title">${escapeHtml(defaultManagerTitle)}</div>
+                    <div id="so-pv-sig-date" dir="ltr">${formatSlashDate(todayDateStr())}</div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -6690,35 +6924,66 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         if (badge) badge.classList.toggle('hidden', !flag);
       };
 
+      const renderListLines = (text, wrapId, listId) => {
+        const lines = String(text || '').split('\n').map(x => x.trim()).filter(Boolean);
+        const wrap = document.getElementById(wrapId);
+        const ul = document.getElementById(listId);
+        if (!wrap || !ul) return;
+        wrap.classList.toggle('hidden', lines.length === 0);
+        ul.innerHTML = lines.map(line => `<li>${escapeHtml(line)}</li>`).join('');
+      };
+
       const renderPreviewOnly = () => {
         const bookNo = document.getElementById('so-bookno').value.trim() || defaultBookNo;
         const dateVal = document.getElementById('so-date').value || todayDateStr();
-        const subjVal = document.getElementById('so-subject-edit').value.trim() || first.subject;
+        const slashDate = formatSlashDate(dateVal);
+        const subjVal = document.getElementById('so-subject-edit').value.trim() || 'أمر إداري';
         const bodyVal = document.getElementById('so-body-edit').value;
-        const minVal = document.getElementById('so-ministry').value.trim() || defaultMinistry;
-        const deptVal = document.getElementById('so-dept').value.trim() || defaultDept;
-        const signerVal = document.getElementById('so-signer').value.trim() || defaultManager;
+        const unitVal = document.getElementById('so-unit').value.trim() || defaultUnit;
+        const recVal = document.getElementById('so-recipient').value.trim() || defaultRecipient;
+        const signerVal = document.getElementById('so-signer').value.trim() || defaultManagerName;
+        const signerTitleVal = document.getElementById('so-signer-title').value.trim() || defaultManagerTitle;
+        const showWm = document.getElementById('so-show-wm').checked;
+        const showGreet = document.getElementById('so-show-greet').checked;
+
         document.getElementById('so-pv-bookno').textContent = bookNo;
-        document.getElementById('so-pv-date').textContent = dateVal;
+        document.getElementById('so-pv-date').textContent = slashDate;
+        document.getElementById('so-pv-sig-date').textContent = slashDate;
+        document.getElementById('so-pv-unit').textContent = unitVal;
+        document.getElementById('so-pv-recipient').textContent = recVal;
         document.getElementById('so-pv-subj').textContent = subjVal.startsWith('م/') ? subjVal : 'م/ ' + subjVal;
         document.getElementById('so-pv-body').textContent = bodyVal;
-        document.getElementById('so-pv-ministry').textContent = minVal;
-        document.getElementById('so-pv-dept').textContent = deptVal;
         document.getElementById('so-pv-signer').textContent = signerVal;
+        document.getElementById('so-pv-signer-title').textContent = signerTitleVal;
+        document.getElementById('so-pv-wm').style.display = showWm ? 'flex' : 'none';
+        document.getElementById('so-pv-greet').style.display = showGreet ? 'block' : 'none';
+        document.getElementById('so-pv-closing').style.display = showGreet ? 'block' : 'none';
+
+        renderListLines(document.getElementById('so-attachments').value, 'so-pv-att-wrap', 'so-pv-att-list');
+        renderListLines(document.getElementById('so-cc').value, 'so-pv-cc-wrap', 'so-pv-cc-list');
         renderQR('so-pv-qr', bookNo);
       };
 
       const updateFromTemplate = (force = false) => {
         const tplId = document.getElementById('so-tpl').value;
-        const tpl = V7_SMART_TEMPLATES.find(t => t.id === tplId) || first;
+        const tpl = allTemplates.find(t => t.id === tplId) || first;
+        const editBtn = document.getElementById('so-edit-tpl-btn');
+        const delBtn = document.getElementById('so-del-tpl-btn');
+        if (editBtn && delBtn) {
+          const showCustom = Boolean(tpl && tpl.isCustom);
+          editBtn.classList.toggle('hidden', !showCustom);
+          delBtn.classList.toggle('hidden', !showCustom);
+          editBtn.onclick = () => openSmartTemplateModal(tpl.id);
+          delBtn.onclick = () => deleteCustomSmartTemplate(tpl.id);
+        }
         if (force || !manualEdited) {
           const d = {
             emp: document.getElementById('so-emp').value.trim() || '..................',
             place: document.getElementById('so-place').value.trim() || '..................',
-            date: document.getElementById('so-date').value || todayDateStr(),
+            date: formatSlashDate(document.getElementById('so-date').value || todayDateStr()),
             ref: document.getElementById('so-ref').value.trim()
           };
-          document.getElementById('so-subject-edit').value = tpl.subject;
+          document.getElementById('so-subject-edit').value = tpl.subject || 'أمر إداري';
           document.getElementById('so-body-edit').value = tpl.body(d).replace(/\\n/g, '\n');
           if (force) setManualFlag(false);
         }
@@ -6736,9 +7001,12 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           renderPreviewOnly();
         });
       });
-      ['so-bookno', 'so-ministry', 'so-dept', 'so-signer'].forEach(id => {
+      ['so-bookno', 'so-unit', 'so-recipient', 'so-signer', 'so-signer-title', 'so-attachments', 'so-cc', 'so-show-wm', 'so-show-greet'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.addEventListener('input', renderPreviewOnly);
+        if (el) {
+          el.addEventListener('input', renderPreviewOnly);
+          el.addEventListener('change', renderPreviewOnly);
+        }
       });
       document.getElementById('so-reset-tpl-btn').addEventListener('click', () => {
         updateFromTemplate(true);
@@ -6753,11 +7021,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const customSubject = document.getElementById('so-subject-edit').value.trim();
         const customBody = document.getElementById('so-body-edit').value.trim();
         if (!customBody && (!emp || !place)) {
-          showToast('يرجى إدخال اسم الموظف والمدرسة/الشعبة أو نص الكتاب أولاً', 'error');
+          showToast('يرجى إدخال اسم الموظف والمدرسة/الشعبة أو نص الأمر أولاً', 'error');
           return;
         }
         const wantSeal = document.getElementById('so-seal').checked;
-        const signerName = document.getElementById('so-signer').value.trim() || defaultManager;
+        const signerName = document.getElementById('so-signer').value.trim() || defaultManagerName;
         let sealedNote = '';
         if (wantSeal) {
           if (!state.settings.sealPinHash) {
@@ -6773,7 +7041,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           }
           sealedNote = `\n[موقّع ومختوم إلكترونياً من قبل ${signerName} — ${nowStr()}]`;
         }
-        const tpl = V7_SMART_TEMPLATES.find(t => t.id === document.getElementById('so-tpl').value) || first;
+        const tpl = allTemplates.find(t => t.id === document.getElementById('so-tpl').value) || first;
         const autoNo = String(state.settings.nextOutgoingNo || 1);
         const bookNo = document.getElementById('so-bookno').value.trim() || autoNo;
         if (bookNo === autoNo) {
@@ -6782,7 +7050,6 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const d = { emp: emp || 'غير محدد', place: place || 'غير محدد', date: document.getElementById('so-date').value || todayDateStr(), ref: document.getElementById('so-ref').value.trim() };
         const finalSubject = customSubject || `${tpl.subject}${emp ? ' — ' + emp : ''}`;
         const finalBody = (customBody || tpl.body(d).replace(/\\n/g, '\n')) + sealedNote;
-        const deptName = document.getElementById('so-dept').value.trim() || defaultDept;
         const newLetter = {
           id: 'l_out_' + Date.now(),
           direction: 'outgoing',
@@ -6791,20 +7058,20 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           subject: emp && !manualEdited && !finalSubject.includes(emp) ? `${finalSubject} — ${emp}` : finalSubject,
           body: finalBody,
           fromEntityId: currentUser.entityId || 'dept',
-          fromName: deptName,
+          fromName: defaultDept,
           toEntityId: 'external',
-          toName: place || 'الجهة المعنية',
+          toName: document.getElementById('so-recipient').value.trim() || place || 'الجهة المعنية',
           priority: 'normal',
           status: 'original_received',
           endorsement: wantSeal ? 'موقّع ومختوم إلكترونياً' : '',
           attachments: [],
-          history: [{ time: nowStr(), actor: currentUser.name, note: manualEdited ? 'إصدار عبر مولّد الأمر الإداري الذكي (مع تعديل يدوي)' : 'إصدار تلقائي عبر مولّد الأمر الإداري الذكي' }],
+          history: [{ time: nowStr(), actor: currentUser.name, note: manualEdited ? 'إصدار أمر إداري (نموذج صلاح الدين/الحجاج — معدّل يدوياً)' : 'إصدار أمر إداري (نموذج صلاح الدين/الحجاج)' }],
           updatedAt: nowStr()
         };
         state.letters.unshift(newLetter);
-        addAudit('إصدار أمر إداري ذكي', `كتاب صادر رقم ${bookNo}: ${newLetter.subject}`);
+        addAudit('إصدار أمر إداري ذكي', `أمر إداري رقم ${bookNo}: ${newLetter.subject}`);
         saveState();
-        showToast(`تم إصدار الكتاب الصادر رقم ${bookNo} بنجاح`);
+        showToast(`تم إصدار الأمر الإداري رقم ${bookNo} بنجاح`);
         openLetterDetail(newLetter.id);
       });
     }
