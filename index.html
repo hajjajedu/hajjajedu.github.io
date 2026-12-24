@@ -3658,6 +3658,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           <button type="button" onclick="openUploadReceipt('${l.id}')" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5">
             <i data-lucide="receipt" class="w-4 h-4"></i><span>وصل الرفع الإلكتروني</span>
           </button>
+          ${l.direction === 'outgoing' ? `
+            <button type="button" onclick="printOfficialLetterById('${l.id}')" class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5">
+              <i data-lucide="file-text" class="w-4 h-4"></i><span>طباعة رسمية (A4)</span>
+            </button>
+          ` : ''}
           <button type="button" onclick="window.print()" class="px-4 py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold flex items-center gap-1.5">
             <i data-lucide="printer" class="w-4 h-4"></i><span>طباعة / حفظ PDF</span>
           </button>
@@ -4623,7 +4628,10 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               <i data-lucide="git-commit-horizontal" class="w-4 h-4 ${isReturned ? 'text-rose-600' : 'text-teal-600'}"></i>
               <span>${isReturned ? 'حالة المعاملة: مُرجَعة للاستيفاء والتعديل' : 'مسار المعاملة (وين وصل كتابي؟)'}</span>
             </p>
-            <span class="text-[10px] font-mono text-slate-400">العدد: ${escapeHtml(l.bookNo)}</span>
+            <div class="flex flex-wrap items-center gap-2 text-[10px]">
+              ${l.direction === 'outgoing' && l.toName ? `<span class="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-900 font-bold">المستلم: ${escapeHtml(l.toName)}</span>` : ''}
+              <span class="font-mono text-slate-400">العدد: ${escapeHtml(l.bookNo)}</span>
+            </div>
           </div>
           <div class="grid grid-cols-5 gap-1.5">
             ${steps.map((label, idx) => {
@@ -6702,13 +6710,39 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       return isoStr;
     }
 
-    function printOfficialSmartOrder() {
-      const box = document.getElementById('so-official-paper');
-      if (!box) { window.print(); return; }
+    function buildOfficialNamesTableHtml(namesText) {
+      const rows = String(namesText || '').split('\n').map(x => x.trim()).filter(Boolean);
+      if (rows.length === 0) return '';
+      return `
+        <table class="names-tbl" style="width:100%;border-collapse:collapse;margin-top:14px;font-size:12.5px;border:1px solid #000;">
+          <thead>
+            <tr style="background:#f1f5f9;">
+              <th style="border:1px solid #000;padding:5px 8px;width:42px;text-align:center;">ت</th>
+              <th style="border:1px solid #000;padding:5px 8px;text-align:right;">الاسم</th>
+              <th style="border:1px solid #000;padding:5px 8px;text-align:right;">الصفة / المدرسة / الملاحظة</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((r, i) => {
+              const parts = r.split(/[-–|—]/);
+              const name = (parts[0] || '').trim();
+              const role = parts.slice(1).join(' - ').trim();
+              return `<tr>
+                <td style="border:1px solid #000;padding:4px 8px;text-align:center;">${i + 1}</td>
+                <td style="border:1px solid #000;padding:4px 8px;font-weight:700;">${escapeHtml(name)}</td>
+                <td style="border:1px solid #000;padding:4px 8px;">${escapeHtml(role)}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function openOfficialA4PrintWindow(innerHtml, titleText = 'أمر إداري - قسم تربية الحجاج') {
       const win = window.open('', '_blank', 'width=900,height=1100');
       if (!win) { window.print(); return; }
       const baseHref = window.location.href.replace(/[^/]*$/, '');
-      win.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><base href="${baseHref}"><title>أمر إداري - قسم تربية الحجاج</title>
+      win.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><base href="${baseHref}"><title>${escapeHtml(titleText)}</title>
         <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&display=swap" rel="stylesheet">
         <style>
           @page { size: A4; margin: 14mm; }
@@ -6736,24 +6770,97 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           .bottom-left { text-align: center; min-width: 190px; font-size: 15px; font-weight: 800; line-height: 1.9; }
           .att-title { font-weight: 800; text-decoration: underline; margin-bottom: 4px; }
           ul.clean-list { margin: 2px 0 0; padding-right: 18px; list-style: disc; font-weight: 700; }
-        </style></head><body><div class="paper">${box.innerHTML.replace(/contenteditable="true"/g, '')}</div></body></html>`);
+        </style></head><body><div class="paper">${innerHtml.replace(/contenteditable="true"/g, '')}</div></body></html>`);
       win.document.close();
       win.focus();
       setTimeout(() => { win.print(); }, 450);
     }
 
+    function printOfficialSmartOrder() {
+      const box = document.getElementById('so-official-paper');
+      if (!box) { window.print(); return; }
+      openOfficialA4PrintWindow(box.innerHTML, 'أمر إداري - قسم تربية الحجاج');
+    }
+
+    function printOfficialLetterById(letterId) {
+      const l = (state.letters || []).find(x => x.id === letterId);
+      if (!l) return;
+      const saved = state.settings.smartOrderDefaults || {};
+      const m = l.officialMeta || {};
+      const unitVal = m.unit || saved.unit || 'الشعبة الإدارية';
+      const signerVal = m.signer || saved.signer || ((state.settings.managerName && state.settings.managerName !== 'مدير القسم') ? state.settings.managerName : 'جمال ناصر حسين');
+      const signerTitleVal = m.signerTitle || saved.signerTitle || 'مدير قسم تربية الحجاج';
+      const closingVal = m.closing || saved.closing || 'هذا ولكم الامر مع التقدير';
+      const showWm = m.showWm !== undefined ? Boolean(m.showWm) : (saved.showWm !== undefined ? Boolean(saved.showWm) : true);
+      const showGreet = m.showGreet !== undefined ? Boolean(m.showGreet) : (saved.showGreet !== undefined ? Boolean(saved.showGreet) : true);
+      const useKashida = m.useKashida !== undefined ? Boolean(m.useKashida) : (saved.useKashida !== undefined ? Boolean(saved.useKashida) : true);
+      const bookDateSlash = formatSlashDate(l.bookDate || todayDateStr());
+      const sigDateSlash = formatSlashDate(m.sigDate || l.bookDate || todayDateStr());
+      const recLine = m.recipient !== undefined ? m.recipient : '';
+      const attLines = String(m.attachments || '').split('\n').map(x => x.trim()).filter(Boolean);
+      const ccLines = String(m.cc !== undefined ? m.cc : (saved.cc || 'الأرشيف\nوحدة الأبنية المدرسية')).split('\n').map(x => x.trim()).filter(Boolean);
+      const subjText = (l.subject || 'أمر إداري').startsWith('م/') ? l.subject : 'م/ ' + l.subject;
+      const bodyText = useKashida ? applyMediumKashida(l.body || '') : (l.body || '');
+      const namesHtml = buildOfficialNamesTableHtml(m.namesTable || '');
+
+      const paperHtml = `
+        ${showWm ? `<div class="wm"><img src="./saladin_emblem.png" alt="" /></div>` : ''}
+        <div class="layer">
+          <div class="hdr">
+            <div class="hdr-col hdr-right">
+              <div>جمهورية العراق</div>
+              <div>وزارة التربية</div>
+              <img src="./saladin_emblem.png" alt="" style="width:66px;height:66px;object-fit:contain;display:block;margin:4px auto 0;" />
+            </div>
+            <div class="hdr-col hdr-center">
+              <img src="./iraq_eagle.png" alt="" style="width:62px;height:82px;object-fit:contain;" />
+            </div>
+            <div class="hdr-col hdr-left">
+              <div>المديرية العامة لتربية محافظة صلاح الدين</div>
+              <div>قسم تربية الحجاج</div>
+              <div>${escapeHtml(unitVal)}</div>
+              <div class="hdr-meta"><span class="hdr-meta-lbl">العدد:</span><span>${escapeHtml(l.bookNo || '')}</span></div>
+              <div class="hdr-meta"><span class="hdr-meta-lbl">التاريخ:</span><span dir="ltr">${escapeHtml(bookDateSlash)}</span></div>
+            </div>
+          </div>
+          <div class="diamond-rule"><span>◆</span><span></span><span>◆</span></div>
+          ${recLine ? `<div class="recipient">${escapeHtml(recLine)}</div>` : ''}
+          <div class="subj">${escapeHtml(subjText)}</div>
+          ${showGreet ? `<div class="greet">تحية طيبة:</div>` : ''}
+          <p class="body-txt">${escapeHtml(bodyText)}</p>
+          ${namesHtml}
+          ${showGreet ? `<div class="closing">${escapeHtml(closingVal)}</div>` : ''}
+        </div>
+        <div class="layer bottom">
+          <div class="bottom-right">
+            ${attLines.length > 0 ? `<div><div class="att-title">المرافقات</div><ul class="clean-list">${attLines.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>` : ''}
+            ${ccLines.length > 0 ? `<div style="margin-top:8px;"><div style="font-weight:800;">صورة عنه إلى:</div><ul class="clean-list">${ccLines.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>` : ''}
+          </div>
+          <div class="bottom-left">
+            <div>${escapeHtml(signerVal)}</div>
+            <div>${escapeHtml(signerTitleVal)}</div>
+            <div dir="ltr">${escapeHtml(sigDateSlash)}</div>
+          </div>
+        </div>`;
+      openOfficialA4PrintWindow(paperHtml, `أمر إداري رقم ${l.bookNo || ''}`);
+    }
+
     function renderSmartOrdersView(container) {
       const allTemplates = getAllSmartTemplates();
       const first = allTemplates[0];
+      const saved = state.settings.smartOrderDefaults || {};
       const defaultBookNo = String(state.settings.nextOutgoingNo || 1);
       const defaultDept = state.settings.departmentName || 'قسم تربية الحجاج';
-      const defaultManagerName = (state.settings.managerName && state.settings.managerName !== 'مدير القسم')
+      const defaultManagerName = saved.signer || ((state.settings.managerName && state.settings.managerName !== 'مدير القسم')
         ? state.settings.managerName
-        : 'جمال ناصر حسين';
-      const defaultManagerTitle = 'مدير قسم تربية الحجاج';
-      const defaultUnit = 'الشعبة الإدارية';
-      const defaultRecipient = '';
-      const defaultCC = 'الأرشيف\nوحدة الأبنية المدرسية';
+        : 'جمال ناصر حسين');
+      const defaultManagerTitle = saved.signerTitle || 'مدير قسم تربية الحجاج';
+      const defaultUnit = saved.unit || 'الشعبة الإدارية';
+      const defaultCC = saved.cc !== undefined ? saved.cc : 'الأرشيف\nوحدة الأبنية المدرسية';
+      const defaultClosing = saved.closing || 'هذا ولكم الامر مع التقدير';
+      const defaultShowWm = saved.showWm !== undefined ? Boolean(saved.showWm) : true;
+      const defaultShowGreet = saved.showGreet !== undefined ? Boolean(saved.showGreet) : true;
+      const defaultKashida = saved.useKashida !== undefined ? Boolean(saved.useKashida) : true;
 
       container.innerHTML = `
         <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -6775,19 +6882,23 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                 ${allTemplates.map(t => `<option value="${t.id}">${escapeHtml(t.title)}${t.isCustom ? ' ★' : ''}</option>`).join('')}
               </select>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">العدد</label>
                 <input id="so-bookno" type="text" value="${escapeHtml(defaultBookNo)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none font-mono" />
               </div>
               <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
-                <input id="so-date" type="date" value="${todayDateStr()}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+                <label class="block text-xs font-bold text-slate-700 mb-1">تاريخ الكتاب</label>
+                <input id="so-date" type="date" value="${todayDateStr()}" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">تاريخ التوقيع</label>
+                <input id="so-sig-date" type="date" value="${todayDateStr()}" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs outline-none" />
               </div>
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">الجهة الموجّه إليها (اختياري — اكتب «إلى» بنفسك إذا أردت)</label>
-              <input id="so-recipient" type="text" value="${escapeHtml(defaultRecipient)}" placeholder="اتركه فارغاً أو اكتب مثلاً: إلى // كافة المدارس..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+              <input id="so-recipient" type="text" value="" placeholder="اتركه فارغاً أو اكتب مثلاً: إلى // كافة المدارس..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -6822,7 +6933,14 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                 <textarea id="so-body-edit" rows="4" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm leading-7 outline-none focus:border-teal-600"></textarea>
               </div>
               <details class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                <summary class="text-xs font-bold text-slate-700 cursor-pointer select-none">تعديل الترويسة، المرافقات، صورة عنه، والتوقيع</summary>
+                <summary class="text-xs font-bold text-slate-700 cursor-pointer select-none">جدول أسماء / أعضاء لجنة (اختياري)</summary>
+                <div class="mt-2 space-y-1.5">
+                  <p class="text-[11px] text-slate-500">اكتب كل اسم بسطر جديد بصيغة: <span class="font-bold">الاسم - الصفة/المدرسة</span></p>
+                  <textarea id="so-names-table" rows="3" placeholder="أحمد علي محمد - رئيس اللجنة&#10;فهد جمال ناصر - عضو" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white"></textarea>
+                </div>
+              </details>
+              <details class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <summary class="text-xs font-bold text-slate-700 cursor-pointer select-none">تعديل الترويسة، المرافقات، صورة عنه، والتوقيع (يُحفظ تلقائياً)</summary>
                 <div class="grid grid-cols-1 gap-2.5 mt-3">
                   <div>
                     <label class="block text-[11px] font-bold text-slate-600 mb-1">اسم الوحدة / الشعبة (تحت قسم تربية الحجاج)</label>
@@ -6848,16 +6966,20 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                       <textarea id="so-cc" rows="2" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white">${escapeHtml(defaultCC)}</textarea>
                     </div>
                   </div>
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">عبارة الخاتمة (قابلة للتعديل)</label>
+                    <input id="so-closing-edit" type="text" value="${escapeHtml(defaultClosing)}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white" />
+                  </div>
                   <label class="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
-                    <input id="so-show-wm" type="checkbox" checked class="rounded border-slate-300" />
+                    <input id="so-show-wm" type="checkbox" ${defaultShowWm ? 'checked' : ''} class="rounded border-slate-300" />
                     <span>إظهار العلامة المائية لمديرية تربية صلاح الدين بالخلفية</span>
                   </label>
                   <label class="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
-                    <input id="so-show-greet" type="checkbox" checked class="rounded border-slate-300" />
-                    <span>إظهار عبارة «تحية طيبة:» و «هذا ولكم الامر مع التقدير»</span>
+                    <input id="so-show-greet" type="checkbox" ${defaultShowGreet ? 'checked' : ''} class="rounded border-slate-300" />
+                    <span>إظهار عبارة «تحية طيبة:» وعبارة الخاتمة</span>
                   </label>
                   <label class="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
-                    <input id="so-kashida" type="checkbox" checked class="rounded border-slate-300" />
+                    <input id="so-kashida" type="checkbox" ${defaultKashida ? 'checked' : ''} class="rounded border-slate-300" />
                     <span>تنسيق نص الأمر الإداري بـ «كشدة متوسطة»</span>
                   </label>
                 </div>
@@ -6883,7 +7005,6 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                 </div>
 
                 <div class="layer relative z-10">
-                  <!-- Top 3-column official header (exact 50% centered eagle using 1fr auto 1fr grid) -->
                   <div class="hdr grid items-center gap-3 pb-2" style="grid-template-columns:1fr auto 1fr;">
                     <div class="hdr-col hdr-right justify-self-start text-center text-[11px] font-extrabold leading-6 min-w-[115px]">
                       <div>جمهورية العراق</div>
@@ -6902,32 +7023,27 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                     </div>
                   </div>
 
-                  <!-- Diamond horizontal divider -->
                   <div class="diamond-rule flex items-center my-3">
                     <span class="text-[11px] leading-none text-black">◆</span>
                     <span class="flex-1 border-t-2 border-black mx-0.5"></span>
                     <span class="text-[11px] leading-none text-black">◆</span>
                   </div>
 
-                  <!-- Optional recipient line (hidden when empty; user writes 'إلى' if needed) -->
                   <div id="so-pv-recipient-wrap" class="recipient hidden text-xs sm:text-sm font-extrabold mb-4 text-right">
                     <span id="so-pv-recipient"></span>
                   </div>
 
-                  <!-- Centered underlined subject -->
                   <div id="so-pv-subj" contenteditable="true" spellcheck="false" title="انقر هنا لتعديل العنوان مباشرة" class="subj text-center text-sm sm:text-base font-extrabold underline underline-offset-4 mb-5 px-2 py-0.5 rounded-lg outline-none hover:bg-amber-50/70 focus:bg-amber-50 focus:ring-2 focus:ring-amber-300 cursor-text">م/ أمر إداري</div>
 
-                  <!-- Greeting -->
                   <div id="so-pv-greet" class="greet text-xs sm:text-sm font-bold mb-3 text-right">تحية طيبة:</div>
 
-                  <!-- Body text (balanced official justification) -->
                   <p id="so-pv-body" class="body-txt text-xs sm:text-sm font-semibold leading-8 whitespace-pre-line px-4" style="text-align:justify;text-align-last:center;"></p>
 
-                  <!-- Closing -->
-                  <div id="so-pv-closing" class="closing text-center text-xs sm:text-sm font-extrabold mt-8">هذا ولكم الامر مع التقدير</div>
+                  <div id="so-pv-names-wrap"></div>
+
+                  <div id="so-pv-closing" contenteditable="true" spellcheck="false" title="انقر هنا لتعديل عبارة الخاتمة مباشرة" class="closing text-center text-xs sm:text-sm font-extrabold mt-8 px-2 py-0.5 rounded-lg outline-none hover:bg-amber-50/70 focus:bg-amber-50 focus:ring-2 focus:ring-amber-300 cursor-text">${escapeHtml(defaultClosing)}</div>
                 </div>
 
-                <!-- Bottom area: Attachments + CC (right), Signatory (left), QR (center) -->
                 <div class="layer relative z-10 bottom flex items-end justify-between gap-4 mt-10 pt-4">
                   <div class="bottom-right text-[11px] leading-6 space-y-3">
                     <div id="so-pv-att-wrap" class="hidden">
@@ -6953,10 +7069,29 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       `;
 
       let manualEdited = false;
+      let sigDateManual = false;
       const setManualFlag = (flag) => {
         manualEdited = flag;
         const badge = document.getElementById('so-custom-badge');
         if (badge) badge.classList.toggle('hidden', !flag);
+      };
+
+      let saveDefaultsTimer = null;
+      const persistSoDefaults = () => {
+        clearTimeout(saveDefaultsTimer);
+        saveDefaultsTimer = setTimeout(() => {
+          state.settings.smartOrderDefaults = {
+            unit: document.getElementById('so-unit')?.value.trim() || defaultUnit,
+            signer: document.getElementById('so-signer')?.value.trim() || defaultManagerName,
+            signerTitle: document.getElementById('so-signer-title')?.value.trim() || defaultManagerTitle,
+            cc: document.getElementById('so-cc')?.value ?? defaultCC,
+            closing: document.getElementById('so-closing-edit')?.value.trim() || defaultClosing,
+            showWm: Boolean(document.getElementById('so-show-wm')?.checked),
+            showGreet: Boolean(document.getElementById('so-show-greet')?.checked),
+            useKashida: Boolean(document.getElementById('so-kashida')?.checked)
+          };
+          saveState();
+        }, 450);
       };
 
       const renderListLines = (text, wrapId, listId) => {
@@ -6971,7 +7106,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       const renderPreviewOnly = () => {
         const bookNo = document.getElementById('so-bookno').value.trim() || defaultBookNo;
         const dateVal = document.getElementById('so-date').value || todayDateStr();
+        const sigDateVal = document.getElementById('so-sig-date').value || dateVal;
         const slashDate = formatSlashDate(dateVal);
+        const sigSlashDate = formatSlashDate(sigDateVal);
         const subjVal = document.getElementById('so-subject-edit').value.trim() || 'أمر إداري';
         const bodyVal = document.getElementById('so-body-edit').value;
         const unitVal = document.getElementById('so-unit').value.trim() || defaultUnit;
@@ -6980,10 +7117,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const signerTitleVal = document.getElementById('so-signer-title').value.trim() || defaultManagerTitle;
         const showWm = document.getElementById('so-show-wm').checked;
         const showGreet = document.getElementById('so-show-greet').checked;
+        const useKashida = document.getElementById('so-kashida') ? document.getElementById('so-kashida').checked : true;
 
         document.getElementById('so-pv-bookno').textContent = bookNo;
         document.getElementById('so-pv-date').textContent = slashDate;
-        document.getElementById('so-pv-sig-date').textContent = slashDate;
+        document.getElementById('so-pv-sig-date').textContent = sigSlashDate;
         document.getElementById('so-pv-unit').textContent = unitVal;
         const recWrap = document.getElementById('so-pv-recipient-wrap');
         document.getElementById('so-pv-recipient').textContent = recVal;
@@ -6992,16 +7130,22 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         if (pvSubjEl && document.activeElement !== pvSubjEl) {
           pvSubjEl.textContent = subjVal.startsWith('م/') ? subjVal : 'م/ ' + subjVal;
         }
-        const useKashida = document.getElementById('so-kashida') ? document.getElementById('so-kashida').checked : true;
         const pvBodyEl = document.getElementById('so-pv-body');
         pvBodyEl.style.textJustify = useKashida ? 'kashida' : 'auto';
         pvBodyEl.textContent = useKashida ? applyMediumKashida(bodyVal) : bodyVal;
+        document.getElementById('so-pv-names-wrap').innerHTML = buildOfficialNamesTableHtml(document.getElementById('so-names-table').value);
         document.getElementById('so-pv-signer').textContent = signerVal;
         document.getElementById('so-pv-signer-title').textContent = signerTitleVal;
         document.getElementById('so-pv-wm').style.display = showWm ? 'flex' : 'none';
         document.getElementById('so-pv-greet').style.display = showGreet ? 'block' : 'none';
-        document.getElementById('so-pv-closing').style.display = showGreet ? 'block' : 'none';
-
+        const pvClosingEl = document.getElementById('so-pv-closing');
+        const closingField = document.getElementById('so-closing-edit');
+        if (pvClosingEl) {
+          pvClosingEl.style.display = showGreet ? 'block' : 'none';
+          if (closingField && document.activeElement !== pvClosingEl) {
+            pvClosingEl.textContent = closingField.value;
+          }
+        }
         renderListLines(document.getElementById('so-attachments').value, 'so-pv-att-wrap', 'so-pv-att-list');
         renderListLines(document.getElementById('so-cc').value, 'so-pv-cc-wrap', 'so-pv-cc-list');
         renderQR('so-pv-qr', bookNo);
@@ -7035,7 +7179,16 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
       ['so-tpl', 'so-emp', 'so-place', 'so-date', 'so-ref'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.addEventListener('input', () => updateFromTemplate(id === 'so-tpl'));
+        if (el) el.addEventListener('input', () => {
+          if (id === 'so-date' && !sigDateManual) {
+            document.getElementById('so-sig-date').value = el.value;
+          }
+          updateFromTemplate(id === 'so-tpl');
+        });
+      });
+      document.getElementById('so-sig-date').addEventListener('input', () => {
+        sigDateManual = true;
+        renderPreviewOnly();
       });
       ['so-subject-edit', 'so-body-edit'].forEach(id => {
         const el = document.getElementById(id);
@@ -7044,13 +7197,26 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           renderPreviewOnly();
         });
       });
-      ['so-bookno', 'so-unit', 'so-recipient', 'so-signer', 'so-signer-title', 'so-attachments', 'so-cc', 'so-show-wm', 'so-show-greet', 'so-kashida'].forEach(id => {
+      ['so-bookno', 'so-recipient', 'so-attachments', 'so-names-table'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', renderPreviewOnly);
+      });
+      ['so-unit', 'so-signer', 'so-signer-title', 'so-cc', 'so-closing-edit', 'so-show-wm', 'so-show-greet', 'so-kashida'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
-          el.addEventListener('input', renderPreviewOnly);
-          el.addEventListener('change', renderPreviewOnly);
+          el.addEventListener('input', () => { renderPreviewOnly(); persistSoDefaults(); });
+          el.addEventListener('change', () => { renderPreviewOnly(); persistSoDefaults(); });
         }
       });
+
+      const pvClosingInput = document.getElementById('so-pv-closing');
+      if (pvClosingInput) {
+        pvClosingInput.addEventListener('input', () => {
+          const closingField = document.getElementById('so-closing-edit');
+          if (closingField) closingField.value = pvClosingInput.textContent.trim();
+          persistSoDefaults();
+        });
+      }
       const pvSubjInput = document.getElementById('so-pv-subj');
       if (pvSubjInput) {
         pvSubjInput.addEventListener('input', () => {
@@ -7103,6 +7269,20 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const d = { emp: emp || 'غير محدد', place: place || 'غير محدد', date: document.getElementById('so-date').value || todayDateStr(), ref: document.getElementById('so-ref').value.trim() };
         const finalSubject = customSubject || `${tpl.subject}${emp ? ' — ' + emp : ''}`;
         const finalBody = (customBody || tpl.body(d).replace(/\\n/g, '\n')) + sealedNote;
+        const officialMeta = {
+          unit: document.getElementById('so-unit').value.trim() || defaultUnit,
+          recipient: document.getElementById('so-recipient').value.trim(),
+          signer: signerName,
+          signerTitle: document.getElementById('so-signer-title').value.trim() || defaultManagerTitle,
+          sigDate: document.getElementById('so-sig-date').value || d.date,
+          attachments: document.getElementById('so-attachments').value,
+          cc: document.getElementById('so-cc').value,
+          closing: document.getElementById('so-closing-edit').value.trim() || defaultClosing,
+          namesTable: document.getElementById('so-names-table').value,
+          showWm: Boolean(document.getElementById('so-show-wm').checked),
+          showGreet: Boolean(document.getElementById('so-show-greet').checked),
+          useKashida: Boolean(document.getElementById('so-kashida').checked)
+        };
         const newLetter = {
           id: 'l_out_' + Date.now(),
           direction: 'outgoing',
@@ -7113,10 +7293,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           fromEntityId: currentUser.entityId || 'dept',
           fromName: defaultDept,
           toEntityId: 'external',
-          toName: document.getElementById('so-recipient').value.trim() || place || 'الجهة المعنية',
+          toName: officialMeta.recipient || place || 'الجهة المعنية',
           priority: 'normal',
           status: 'original_received',
           endorsement: wantSeal ? 'موقّع ومختوم إلكترونياً' : '',
+          officialMeta,
           attachments: [],
           history: [{ time: nowStr(), actor: currentUser.name, note: manualEdited ? 'إصدار أمر إداري (نموذج صلاح الدين/الحجاج — معدّل يدوياً)' : 'إصدار أمر إداري (نموذج صلاح الدين/الحجاج)' }],
           updatedAt: nowStr()
@@ -7135,6 +7316,21 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
     // Flexible ~30 km radius around Al-Hajjaj center (34.8386, 43.5325)
     const HAJJAJ_BOUNDS = [[34.5686, 43.2025], [35.1086, 43.8625]];
     window.__mapStageFilter = window.__mapStageFilter || 'all';
+    window.__mapSearchQuery = window.__mapSearchQuery || '';
+    window.__mapOnlyUnpinned = Boolean(window.__mapOnlyUnpinned);
+
+    function exportSchoolsCoordsCSV() {
+      const headers = ['اسم المدرسة', 'المرحلة', 'خط العرض (lat)', 'خط الطول (lng)', 'الحالة'];
+      const rows = (state.schools || []).filter(s => s.active !== false).map(s => [
+        s.name || '',
+        s.stage || '',
+        typeof s.lat === 'number' ? s.lat : '',
+        typeof s.lng === 'number' ? s.lng : '',
+        (typeof s.lat === 'number' && typeof s.lng === 'number') ? 'مثبّتة' : 'غير مثبّتة'
+      ]);
+      exportCSV('إحداثيات_مدارس_الحجاج.csv', headers, rows);
+      showToast('تم تصدير ملف إحداثيات المدارس بنجاح');
+    }
     window.__mapPickingSchoolId = null;
     window.__hajjajMapInstance = null;
 
@@ -7201,7 +7397,15 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
     function renderSchoolsMapView(container) {
       const stageF = window.__mapStageFilter || 'all';
-      const activeSch = (state.schools || []).filter(s => s.active !== false && (stageF === 'all' || s.stage === stageF));
+      const mapQ = (window.__mapSearchQuery || '').trim().toLowerCase();
+      const onlyUnpinned = Boolean(window.__mapOnlyUnpinned);
+      const activeSch = (state.schools || []).filter(s => {
+        if (s.active === false) return false;
+        if (stageF !== 'all' && s.stage !== stageF) return false;
+        if (mapQ && !String(s.name || '').toLowerCase().includes(mapQ)) return false;
+        if (onlyUnpinned && typeof s.lat === 'number' && typeof s.lng === 'number') return false;
+        return true;
+      });
       const enriched = activeSch.map(s => {
         const letters = (state.letters || []).filter(l => l.fromEntityId === s.id || l.toEntityId === s.id);
         const overdue = letters.filter(isOverdue).length;
@@ -7227,7 +7431,10 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               <span class="px-3 py-1 rounded-full bg-rose-100 text-rose-800">متأخرة: ${counts.red}</span>
               <span class="px-3 py-1 rounded-full bg-sky-100 text-sky-800">مثبّتة على الخارطة: ${counts.pinned}/${enriched.length}</span>
             </div>
-            <div class="flex flex-wrap gap-1.5 text-xs">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <input id="map-search-input" type="search" value="${escapeHtml(window.__mapSearchQuery || '')}" placeholder="بحث باسم المدرسة..." onchange="window.__mapSearchQuery=this.value; renderSchoolsMapView(document.getElementById('main-content'));" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs outline-none w-[160px]" />
+              <button type="button" onclick="window.__mapOnlyUnpinned=!window.__mapOnlyUnpinned; renderSchoolsMapView(document.getElementById('main-content'));" class="px-3 py-1.5 rounded-xl font-bold ${onlyUnpinned ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">غير المثبّتة فقط</button>
+              <button type="button" onclick="exportSchoolsCoordsCSV()" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold">تصدير CSV</button>
               ${['all', 'ابتدائية', 'متوسطة', 'ثانوية'].map(st => `<button type="button" onclick="window.__mapStageFilter='${st}'; renderSchoolsMapView(document.getElementById('main-content'));" class="px-3 py-1.5 rounded-xl font-bold ${stageF === st ? 'bg-[#0f2942] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${st === 'all' ? 'كل المراحل' : st}</button>`).join('')}
             </div>
           </div>
