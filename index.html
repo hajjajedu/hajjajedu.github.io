@@ -899,6 +899,9 @@
       renderCurrentTab();
       updateNotifBadges();
       showToast(`أهلاً بك، ${user.name}`, 'info');
+      if (user.role === 'manager' && !user.mustChangePassword) {
+        setTimeout(() => maybePromptWeeklyBackup(), 600);
+      }
     }
 
     function logout() {
@@ -1979,14 +1982,38 @@
         </div>
       `;
 
+      const backupInfo = getBackupStatusInfo();
+      const backupBadge = backupInfo.intervalDays === 0
+        ? '<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">التذكير متوقف</span>'
+        : backupInfo.isDue
+          ? '<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">مطلوب تنزيل نسخة</span>'
+          : `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">مُحدّث (التذكير بعد ${backupInfo.daysLeft} يوم)</span>`;
       const backupSection = document.createElement('div');
       backupSection.className = 'glass-card rounded-2xl p-6 mt-6';
       backupSection.innerHTML = `
-        <h3 class="text-base font-extrabold text-slate-900 mb-2 flex items-center gap-2">
-          <i data-lucide="hard-drive-download" class="w-4 h-4 text-[#0f2942]"></i>
-          <span>النسخ الاحتياطي الكامل والاستعادة (JSON Backup)</span>
-        </h3>
-        <p class="text-xs text-slate-500 mb-4">احفظ نسخة كاملة من جميع الكتب والمدارس والشُعب والصلاحيات وسجل الرقابة أو استعدها في أي وقت.</p>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+            <i data-lucide="hard-drive-download" class="w-4 h-4 text-[#0f2942]"></i>
+            <span>النسخ الاحتياطي الكامل والاستعادة (JSON Backup)</span>
+          </h3>
+          ${backupBadge}
+        </div>
+        <p class="text-xs text-slate-500 mb-3">احفظ نسخة كاملة من جميع الكتب والمدارس والشُعب والصلاحيات وسجل الرقابة أو استعدها في أي وقت.</p>
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 mb-4 text-xs">
+          <div class="text-slate-700">
+            <span class="font-bold">آخر نسخة احتياطية:</span> ${backupInfo.lastFormatted}
+          </div>
+          <label class="flex items-center gap-2 text-slate-700 font-bold">
+            <span>التذكير التلقائي للمدير:</span>
+            <select id="select-backup-interval" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800">
+              <option value="7" ${backupInfo.intervalDays === 7 ? 'selected' : ''}>كل 7 أيام (أسبوعياً)</option>
+              <option value="3" ${backupInfo.intervalDays === 3 ? 'selected' : ''}>كل 3 أيام</option>
+              <option value="14" ${backupInfo.intervalDays === 14 ? 'selected' : ''}>كل 14 يوماً</option>
+              <option value="30" ${backupInfo.intervalDays === 30 ? 'selected' : ''}>كل 30 يوماً (شهرياً)</option>
+              <option value="0" ${backupInfo.intervalDays === 0 ? 'selected' : ''}>إيقاف التذكير</option>
+            </select>
+          </label>
+        </div>
         <div class="flex flex-wrap items-center gap-3">
           <button type="button" id="btn-backup-json" class="px-4 py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold flex items-center gap-1.5">
             <i data-lucide="download" class="w-4 h-4"></i><span>تحميل نسخة احتياطية JSON</span>
@@ -1998,8 +2025,14 @@
         </div>
       `;
       container.appendChild(backupSection);
-      document.getElementById('btn-backup-json').addEventListener('click', downloadJSONBackup);
+      document.getElementById('btn-backup-json').addEventListener('click', () => downloadJSONBackup(false));
       document.getElementById('input-restore-json').addEventListener('change', handleJSONRestore);
+      document.getElementById('select-backup-interval').addEventListener('change', e => {
+        state.settings.backupReminderDays = Number(e.target.value);
+        saveState();
+        renderSettingsView(container);
+        showToast('تم تحديث مدة تذكير النسخ الاحتياطي');
+      });
       if (window.lucide) lucide.createIcons();
 
       document.getElementById('settings-form').addEventListener('submit', e => {
@@ -2396,19 +2429,114 @@
       showToast('تمت أرشفة المعاملة بنجاح');
     }
 
-    function downloadJSONBackup() {
+    function getBackupStatusInfo() {
+      const rawDays = state.settings && state.settings.backupReminderDays !== undefined
+        ? Number(state.settings.backupReminderDays)
+        : 7;
+      const intervalDays = Number.isFinite(rawDays) && rawDays >= 0 ? rawDays : 7;
+      const lastAt = state.settings && state.settings.lastBackupAt ? state.settings.lastBackupAt : '';
+      let daysSince = null;
+      let lastFormatted = 'لم يتم تنزيل أي نسخة بعد';
+      if (lastAt) {
+        const dt = new Date(lastAt);
+        if (!Number.isNaN(dt.getTime())) {
+          daysSince = Math.max(0, Math.floor((Date.now() - dt.getTime()) / (1000 * 60 * 60 * 24)));
+          lastFormatted = dt.toLocaleDateString('ar-IQ', { year: 'numeric', month: '2-digit', day: '2-digit' });
+        }
+      }
+      const isDue = intervalDays > 0 && (daysSince === null || daysSince >= intervalDays);
+      const daysLeft = intervalDays > 0 && daysSince !== null ? Math.max(0, intervalDays - daysSince) : 0;
+      return { lastAt, intervalDays, daysSince, isDue, daysLeft, lastFormatted };
+    }
+
+    function snoozeWeeklyBackupToday() {
+      try { localStorage.setItem('hajjaj_backup_snooze_date', todayDateStr()); } catch (_) {}
+      closeModal();
+      showToast('سيتم تذكيرك بالنسخة الاحتياطية غداً إن شاء الله', 'info');
+    }
+
+    function openWeeklyBackupModal() {
+      const info = getBackupStatusInfo();
+      const lettersCount = (state.letters || []).length;
+      const schoolsCount = (state.schools || []).length;
+      const divsCount = (state.divisions || []).length;
+      const usersCount = (state.users || []).length;
+      const statusText = info.daysSince === null
+        ? 'لم يتم تنزيل أي نسخة احتياطية من النظام بعد.'
+        : `مرّ <strong>${info.daysSince}</strong> يوم منذ آخر نسخة احتياطية (${info.lastFormatted}).`;
+      openModal('تذكير النسخة الاحتياطية الأسبوعية', `
+        <div class="space-y-4">
+          <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <i data-lucide="hard-drive-download" class="w-5 h-5"></i>
+            </div>
+            <div class="text-xs leading-6 text-amber-900">
+              <div class="font-extrabold text-sm mb-1">حان وقت حفظ نسخة احتياطية من البيانات</div>
+              <div>${statusText} يُنصح بتنزيل ملف JSON وحفظه على جهازك لأن الخطة المجانية لا تقوم بنسخ احتياطي تلقائي.</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-base font-extrabold text-[#0f2942]">${lettersCount}</div>
+              <div class="text-[11px] text-slate-500">كتاب ومعاملة</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-base font-extrabold text-[#0f2942]">${schoolsCount}</div>
+              <div class="text-[11px] text-slate-500">مدرسة</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-base font-extrabold text-[#0f2942]">${divsCount}</div>
+              <div class="text-[11px] text-slate-500">شعبة ووحدة</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-base font-extrabold text-[#0f2942]">${usersCount}</div>
+              <div class="text-[11px] text-slate-500">حساب مستخدم</div>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onclick="snoozeWeeklyBackupToday()" class="px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold">
+              تذكيري غداً
+            </button>
+            <button type="button" onclick="downloadJSONBackup(true)" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>تنزيل النسخة الاحتياطية الآن (JSON)</span>
+            </button>
+          </div>
+        </div>
+      `);
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function maybePromptWeeklyBackup() {
+      if (!currentUser || currentUser.role !== 'manager' || currentUser.mustChangePassword) return;
+      const info = getBackupStatusInfo();
+      if (!info.isDue) return;
+      try {
+        if (localStorage.getItem('hajjaj_backup_snooze_date') === todayDateStr()) return;
+      } catch (_) {}
+      openWeeklyBackupModal();
+    }
+
+    function downloadJSONBackup(fromModal = false) {
+      if (!state.settings) state.settings = {};
+      state.settings.lastBackupAt = new Date().toISOString();
+      try { localStorage.removeItem('hajjaj_backup_snooze_date'); } catch (_) {}
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `dept_governance_backup_${todayDateStr()}.json`;
+      a.download = `hajjaj_edu_backup_${todayDateStr()}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       addAudit('نسخة احتياطية', 'تصدير نسخة احتياطية كاملة بصيغة JSON');
       saveState();
-      showToast('تم تحميل النسخة الاحتياطية بنجاح');
+      if (fromModal) closeModal();
+      if (typeof activeTab !== 'undefined' && activeTab === 'settings') {
+        renderCurrentTab();
+      }
+      showToast('تم تحميل النسخة الاحتياطية وتحديث تاريخ آخر نسخة بنجاح');
     }
 
     function handleJSONRestore(e) {
