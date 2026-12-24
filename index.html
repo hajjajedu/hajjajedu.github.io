@@ -4215,11 +4215,12 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           </div>
         </form>
       `);
-      document.getElementById('reset-system-form').addEventListener('submit', e => {
+      document.getElementById('reset-system-form').addEventListener('submit', async e => {
         e.preventDefault();
         const entered = document.getElementById('reset-admin-pass').value;
         const mgr = state.users.find(u => u.id === currentUser.id) || state.users.find(u => u.role === 'manager');
-        if (!mgr || entered !== mgr.password) {
+        const check = mgr ? await verifyPassword(entered, mgr.password) : { ok: false };
+        if (!mgr || !check.ok) {
           document.getElementById('reset-pass-error').classList.remove('hidden');
           document.getElementById('reset-admin-pass').value = '';
           document.getElementById('reset-admin-pass').focus();
