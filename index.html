@@ -1211,6 +1211,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'requests', label: 'نماذج الطلبات الجاهزة', icon: 'file-signature' },
           { id: 'forms_library', label: 'مركز الاستمارات والضوابط', icon: 'folder-open' },
           { id: 'admin_calendar', label: 'التقويم الإداري', icon: 'calendar-days' },
+          { id: 'v7_templates', label: 'الأمر الإداري الذكي', icon: 'wand-2' },
+          { id: 'v7_map', label: 'خريطة حالة المدارس', icon: 'map-pinned' },
+          { id: 'v7_visits', label: 'دفتر زيارات المشرفين', icon: 'clipboard-check' },
           { id: 'portals', label: 'بوابات التواصل والتعميمات', icon: 'messages-square' },
           ...(hasPerm('canManageEntities') ? [{ id: 'divisions', label: 'بوابة الوحدات والشُعب واليوزرات', icon: 'building-2' }] : []),
           ...(hasPerm('canManageEntities') ? [{ id: 'schools', label: 'بوابة المدارس واليوزرات', icon: 'school' },
@@ -1522,6 +1525,20 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           actionsEl.innerHTML = `<button onclick="openAddCalendarEventModal()" class="px-4 py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold flex items-center gap-1.5"><i data-lucide="calendar-plus" class="w-4 h-4"></i><span>إضافة موعد جديد</span></button>`;
         }
         renderAdminCalendarView(mainEl);
+      } else if (activeTab === 'v7_templates') {
+        titleEl.textContent = 'مولّد الأمر الإداري الذكي';
+        subEl.textContent = 'إصدار كتب رسمية متكررة بصيغة وزارة التربية العراقية مع معاينة فورية وختم وتوثيق QR';
+        renderSmartOrdersView(mainEl);
+      } else if (activeTab === 'v7_map') {
+        titleEl.textContent = 'خريطة حالة مدارس الحجاج';
+        subEl.textContent = 'نظرة ميدانية فورية على التزام المدارس بالكتب الرسمية والتعميمات (أخضر / أصفر / أحمر)';
+        actionsEl.innerHTML = `<button onclick="openMonthlyReportModal()" class="px-4 py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold flex items-center gap-1.5"><i data-lucide="file-bar-chart" class="w-4 h-4"></i><span>تقرير الأداء PDF</span></button>`;
+        renderSchoolsMapView(mainEl);
+      } else if (activeTab === 'v7_visits') {
+        titleEl.textContent = 'دفتر زيارات المشرفين التربويين';
+        subEl.textContent = 'توثيق الزيارات الميدانية والملاحظات والتقييمات وتحويل أي ملاحظة إلى كتاب متابعة بضغطة زر';
+        actionsEl.innerHTML = `<button onclick="openAddVisitModal()" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i><span>تسجيل زيارة ميدانية</span></button>`;
+        renderSupervisorVisitsView(mainEl);
       }
 
       if (window.lucide) lucide.createIcons();
@@ -1543,7 +1560,24 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         ? relevantIncoming.filter(l => ['endorsed_waiting_original', 'in_progress'].includes(l.status))
         : pending;
 
+      const _latestCir = (state.circulars || [])[0];
+      const _activeSchools = (state.schools || []).filter(s => s.active !== false);
+      const _unreadSchCount = _latestCir
+        ? _activeSchools.filter(s => !((_latestCir.readBy || []).includes(s.id) || (_latestCir.readBy || []).includes(s.name))).length
+        : 0;
       container.innerHTML = `
+        ${currentUser.role === 'manager' || currentUser.role === 'deputy' ? `
+        <div class="rounded-2xl bg-gradient-to-l from-[#0f2942] via-[#153a5e] to-[#0d9488] text-white p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
+          <div>
+            <p class="text-[11px] font-bold text-teal-200 mb-0.5">الموقف اليومي السريع — ${todayDateStr()}</p>
+            <h3 class="text-sm sm:text-base font-extrabold">ملخص الصباح: <span class="text-amber-300">${pending.length}</span> بانتظار التهميش • <span class="text-rose-300">${overdueCount}</span> متجاوزة المهلة • <span class="text-teal-200">${_unreadSchCount}</span> مدرسة لم تطّلع على آخر تعميم</h3>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button type="button" onclick="activeTab='incoming'; filterStatus='pending_endorsement'; renderSidebar(); renderCurrentTab();" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold">عالج الوارد</button>
+            <button type="button" onclick="activeTab='v7_map'; renderSidebar(); renderCurrentTab();" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold">خريطة المدارس</button>
+            <button type="button" onclick="openMonthlyReportModal()" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5"><i data-lucide="file-bar-chart" class="w-3.5 h-3.5"></i><span>تقرير PDF</span></button>
+          </div>
+        </div>` : ''}
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <div class="glass-card rounded-2xl p-5 flex items-center justify-between">
             <div>
@@ -1721,6 +1755,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
     function getFilteredIncoming() {
       let list = state.letters.filter(l => l.direction === 'incoming' && canViewLetter(l));
+      if (window.__archiveYearFilter && window.__archiveYearFilter !== 'all') {
+        list = list.filter(l => String(l.bookDate || '').startsWith(window.__archiveYearFilter));
+      }
       if (currentUser.role === 'division') list = list.filter(l => l.toEntityId === currentUser.entityId);
       if (filterStatus !== 'all') list = list.filter(l => l.status === filterStatus);
       if (filterPriority !== 'all') list = list.filter(l => l.priority === filterPriority);
@@ -1754,6 +1791,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               <div class="font-mono font-bold text-slate-800">${escapeHtml(l.bookNo)}</div>
               <div class="text-[11px] text-slate-400">${escapeHtml(l.bookDate)}</div>
               ${l.dueDate ? `<div class="text-[10px] mt-0.5 font-bold ${isOverdue(l) ? 'text-rose-600' : 'text-slate-500'}">مهلة: ${escapeHtml(l.dueDate)}</div>` : ''}
+              ${isOverdue(l) ? `<button type="button" onclick="openWhatsAppReminder('${l.id}')" class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold" title="إرسال تذكير واتساب جاهز">تذكير واتساب</button>` : ''}
             </td>
             <td class="px-4 py-3.5">
               <div class="flex flex-wrap items-center gap-1.5 mb-0.5">${priorityBadge(l.priority)}<span class="font-bold text-slate-900">${escapeHtml(l.subject)}</span></div>
@@ -1836,6 +1874,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               </thead>
               <tbody id="incoming-tbody" class="divide-y divide-slate-100"></tbody>
             </table>
+          </div>
+          <div class="px-4 py-2 border-t border-slate-100 bg-slate-50/60 flex flex-wrap items-center gap-2 text-[11px]">
+            <span class="font-bold text-slate-600">السنة:</span>
+            ${['all', '2026', '2027', '2028'].map(yr => `<button type="button" onclick="setArchiveYearFilter('${yr}')" class="px-2.5 py-1 rounded-lg font-bold transition ${(window.__archiveYearFilter || 'all') === yr ? 'bg-[#0f2942] text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}">${yr === 'all' ? 'كل السنوات' : yr}</button>`).join('')}
+            <button type="button" onclick="openOcrHelperModal()" class="mr-auto px-3 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold inline-flex items-center gap-1"><i data-lucide="scan-text" class="w-3.5 h-3.5"></i><span>استخراج بيانات من نص/صورة (OCR)</span></button>
           </div>
           <div id="incoming-pager"></div>
         </div>
@@ -1937,9 +1980,28 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                   <h4 class="text-sm font-extrabold text-slate-900">${escapeHtml(c.title)}</h4>
                   <p class="text-xs text-slate-600 leading-6 mt-1 whitespace-pre-line">${escapeHtml(c.body)}</p>
                   ${renderPortalAttachmentsList(c.attachments, false)}
-                  <div class="flex items-center justify-between mt-3 pt-2 border-t border-slate-200/60">
-                    <p class="text-[11px] text-slate-500 font-semibold">${escapeHtml(c.author)}</p>
-                    ${currentUser.role === 'manager' ? `<button type="button" onclick="deleteCircular('${c.id}')" class="text-[11px] text-rose-600 hover:underline font-bold">حذف</button>` : ''}
+                  ${(() => {
+                    const activeSch = (state.schools || []).filter(s => s.active !== false);
+                    const rb = Array.isArray(c.readBy) ? c.readBy : [];
+                    const readCount = activeSch.filter(s => rb.includes(s.id) || rb.includes(s.name)).length;
+                    const myRead = currentUser.role === 'school' && (rb.includes(currentUser.entityId) || rb.includes(currentUser.name));
+                    return `
+                    <div class="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2 border-t border-slate-200/60">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <p class="text-[11px] text-slate-500 font-semibold">${escapeHtml(c.author)}</p>
+                        ${activeSch.length > 0 ? `<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">اطّلعت ${readCount} / ${activeSch.length} مدرسة</span>` : ''}
+                        ${currentUser.role === 'school'
+                          ? (myRead
+                              ? `<span class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-[10px] font-bold">تم تأكيد اطلاعكم</span>`
+                              : `<button type="button" onclick="acknowledgeCircular('${c.id}')" class="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-bold">تأكيد الاطلاع</button>`)
+                          : `<button type="button" onclick="openCircularReceiptsModal('${c.id}')" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold">عرض المدارس المتأخرة</button>`}
+                      </div>`;
+                  })()}
+                    ${(currentUser.role === 'manager' || hasPerm('canPublishCircular') || c.author === currentUser.name) ? `
+                      <div class="flex items-center gap-3">
+                        <button type="button" onclick="openEditCircularModal('${c.id}')" class="text-[11px] text-sky-700 hover:underline font-bold inline-flex items-center gap-1"><i data-lucide="pencil" class="w-3 h-3"></i><span>تعديل</span></button>
+                        <button type="button" onclick="deleteCircular('${c.id}')" class="text-[11px] text-rose-600 hover:underline font-bold inline-flex items-center gap-1"><i data-lucide="trash-2" class="w-3 h-3"></i><span>حذف</span></button>
+                      </div>` : ''}
                   </div>
                 </div>
               `).join('')}
@@ -1957,10 +2019,15 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                   <div class="p-3.5 rounded-xl border ${m.senderRole === 'manager' ? 'bg-[#0f2942] text-white border-[#0f2942]' : 'bg-slate-50 border-slate-200 text-slate-800'}">
                     <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] ${m.senderRole === 'manager' ? 'text-teal-300' : 'text-slate-500'} mb-1">
                       <span class="font-bold">${escapeHtml(m.sender)} → ${escapeHtml(m.recipient)}</span>
-                      <span>${escapeHtml(m.time)}</span>
+                      <span>${escapeHtml(m.time)}${m.edited ? ' • معدّلة' : ''}</span>
                     </div>
                     ${m.text ? `<p class="text-xs leading-6 whitespace-pre-line">${escapeHtml(m.text)}</p>` : ''}
                     ${renderPortalAttachmentsList(m.attachments, m.senderRole === 'manager')}
+                    ${(currentUser.role === 'manager' || m.sender === currentUser.name) ? `
+                      <div class="flex items-center justify-end gap-3 mt-2 pt-2 border-t ${m.senderRole === 'manager' ? 'border-white/15' : 'border-slate-200/70'}">
+                        <button type="button" onclick="openEditMessageModal('${m.id}')" class="text-[11px] ${m.senderRole === 'manager' ? 'text-teal-300 hover:text-teal-200' : 'text-sky-700 hover:underline'} font-bold inline-flex items-center gap-1"><i data-lucide="pencil" class="w-3 h-3"></i><span>تعديل</span></button>
+                        <button type="button" onclick="deleteMessage('${m.id}')" class="text-[11px] ${m.senderRole === 'manager' ? 'text-rose-300 hover:text-rose-200' : 'text-rose-600 hover:underline'} font-bold inline-flex items-center gap-1"><i data-lucide="trash-2" class="w-3 h-3"></i><span>حذف</span></button>
+                      </div>` : ''}
                   </div>
                 `).join('')}
               </div>
@@ -2155,9 +2222,14 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               </div>
             </div>
             <div class="space-y-2 pt-3 border-t border-slate-100">
-              <button onclick="openIssueLetterModal('${s.id}')" class="w-full py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold flex items-center justify-center gap-1.5">
-                <i data-lucide="send" class="w-3.5 h-3.5"></i><span>توجيه كتاب رسمي مباشر</span>
-              </button>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button onclick="openIssueLetterModal('${s.id}')" class="py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-[11px] font-bold flex items-center justify-center gap-1">
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i><span>كتاب مباشر</span>
+                </button>
+                <button onclick="openSchoolProfileModal('${s.id}')" class="py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold flex items-center justify-center gap-1">
+                  <i data-lucide="id-card" class="w-3.5 h-3.5"></i><span>سجل المدرسة</span>
+                </button>
+              </div>
               <div class="flex gap-1.5">
                 <button onclick="openEditSchoolModal('${s.id}')" class="flex-1 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-bold">تعديل</button>
                 <button onclick="toggleSchoolActive('${s.id}')" class="flex-1 py-1.5 rounded-lg ${isActive ? 'bg-amber-50 text-amber-800 hover:bg-amber-100' : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'} text-[11px] font-bold">${isActive ? 'تعطيل' : 'تفعيل'}</button>
@@ -4101,6 +4173,109 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         saveState();
         renderCurrentTab();
         showToast('تم حذف التعميم', 'info');
+      });
+    }
+
+    function openEditCircularModal(id) {
+      const c = (state.circulars || []).find(x => x.id === id);
+      if (!c) return;
+      const targets = [
+        'جميع المدارس والشُعب',
+        'المدارس الثانوية والإعدادية',
+        'المدارس الابتدائية',
+        'الشُعب والوحدات الداخلية'
+      ];
+      if (c.target && !targets.includes(c.target)) targets.unshift(c.target);
+      openModal('تعديل التعميم', `
+        <form id="edit-circular-form" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">عنوان التعميم</label>
+            <input id="ecir-title" type="text" required value="${escapeHtml(c.title || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">الفئة المستهدفة</label>
+            <select id="ecir-target" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+              ${targets.map(t => `<option value="${escapeHtml(t)}" ${c.target === t ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">نص التعميم</label>
+            <textarea id="ecir-body" rows="4" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600">${escapeHtml(c.body || '')}</textarea>
+          </div>
+          <label class="flex items-center gap-2 text-xs font-bold text-rose-700 cursor-pointer">
+            <input id="ecir-urgent" type="checkbox" ${c.urgent ? 'checked' : ''} class="rounded border-slate-300" />
+            <span>تمييز هذا التعميم كـ (عاجل)</span>
+          </label>
+          <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold">إلغاء</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold">حفظ التعديلات</button>
+          </div>
+        </form>
+      `);
+      document.getElementById('edit-circular-form').addEventListener('submit', e => {
+        e.preventDefault();
+        c.title = document.getElementById('ecir-title').value.trim();
+        c.target = document.getElementById('ecir-target').value;
+        c.body = document.getElementById('ecir-body').value.trim();
+        c.urgent = document.getElementById('ecir-urgent').checked;
+        c.updatedAt = nowStr();
+        addAudit('تعديل تعميم', `تعديل التعميم: ${c.title}`);
+        saveState();
+        closeModal();
+        renderCurrentTab();
+        showToast('تم تعديل التعميم بنجاح');
+      });
+    }
+
+    function openEditMessageModal(id) {
+      const m = (state.messages || []).find(x => x.id === id);
+      if (!m) return;
+      const opts = ['إدارة القسم', ...state.divisions.map(d => d.name), ...state.schools.map(s => s.name)];
+      if (m.recipient && !opts.includes(m.recipient)) opts.unshift(m.recipient);
+      openModal('تعديل الرسالة', `
+        <form id="edit-message-form" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">المستلِم</label>
+            <select id="emsg-recipient" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+              ${opts.map(r => `<option value="${escapeHtml(r)}" ${m.recipient === r ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">نص الرسالة</label>
+            <textarea id="emsg-text" rows="4" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" placeholder="اكتب نص الرسالة...">${escapeHtml(m.text || '')}</textarea>
+          </div>
+          <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold">إلغاء</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">حفظ التعديل</button>
+          </div>
+        </form>
+      `);
+      document.getElementById('edit-message-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const nextText = document.getElementById('emsg-text').value.trim();
+        if (!nextText && (!m.attachments || m.attachments.length === 0)) {
+          showToast('لا يمكن حفظ رسالة فارغة بدون مرفقات', 'error');
+          return;
+        }
+        m.recipient = document.getElementById('emsg-recipient').value;
+        m.text = nextText;
+        m.edited = true;
+        m.updatedAt = nowStr();
+        addAudit('تعديل رسالة', `تعديل رسالة مرسلة إلى ${m.recipient}`);
+        saveState();
+        closeModal();
+        renderCurrentTab();
+        showToast('تم تعديل الرسالة بنجاح');
+      });
+    }
+
+    function deleteMessage(id) {
+      confirmAction('حذف الرسالة', 'هل تريد حذف هذه الرسالة من بوابة المراسلات السريعة؟', 'حذف', () => {
+        state.messages = (state.messages || []).filter(m => m.id !== id);
+        addAudit('حذف رسالة', `حذف الرسالة ${id}`);
+        saveState();
+        renderCurrentTab();
+        showToast('تم حذف الرسالة', 'info');
       });
     }
 
@@ -6064,6 +6239,553 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       stopQrScanner();
       return _origCloseModalForQr.apply(this, arguments);
     };
+
+
+    // =========================================================================
+    // V7.0: Complete Governance Expansion Suite (11 Features)
+    // =========================================================================
+    window.__archiveYearFilter = 'all';
+
+    function setArchiveYearFilter(yr) {
+      window.__archiveYearFilter = yr || 'all';
+      incomingPage = 1;
+      renderIncomingView(document.getElementById('main-content'));
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // --- Feature 1: Circular Read Receipts («قُرئ / تم الاطلاع») ---
+    function acknowledgeCircular(id) {
+      const c = (state.circulars || []).find(x => x.id === id);
+      if (!c) return;
+      if (!Array.isArray(c.readBy)) c.readBy = [];
+      const key = currentUser.entityId || currentUser.name;
+      if (!c.readBy.includes(key)) c.readBy.push(key);
+      if (!c.readBy.includes(currentUser.name)) c.readBy.push(currentUser.name);
+      addAudit('تأكيد اطلاع على تعميم', `أكدت ${currentUser.name} الاطلاع على التعميم: ${c.title}`);
+      saveState();
+      renderCurrentTab();
+      showToast('تم تسجيل تأكيد الاطلاع بنجاح');
+    }
+
+    function openCircularReceiptsModal(id) {
+      const c = (state.circulars || []).find(x => x.id === id);
+      if (!c) return;
+      const activeSch = (state.schools || []).filter(s => s.active !== false);
+      const rb = Array.isArray(c.readBy) ? c.readBy : [];
+      const readList = activeSch.filter(s => rb.includes(s.id) || rb.includes(s.name));
+      const unreadList = activeSch.filter(s => !rb.includes(s.id) && !rb.includes(s.name));
+      window.__lastUnreadCircularSchools = { title: c.title, unread: unreadList };
+
+      openModal(`حالة الاطلاع على التعميم: ${escapeHtml(c.title)}`, `
+        <div class="space-y-4">
+          <div class="grid grid-cols-3 gap-2 text-center text-xs">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><div class="text-slate-500">الإجمالي</div><div class="text-lg font-extrabold">${activeSch.length}</div></div>
+            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-emerald-700">اطّلعت</div><div class="text-lg font-extrabold text-emerald-700">${readList.length}</div></div>
+            <div class="p-3 rounded-xl bg-rose-50 border border-rose-200"><div class="text-rose-700">لم تطّلع</div><div class="text-lg font-extrabold text-rose-700">${unreadList.length}</div></div>
+          </div>
+          ${unreadList.length > 0 ? `
+            <div class="flex justify-end">
+              <button type="button" onclick="exportUnreadCircularCSV()" class="px-3 py-1.5 rounded-lg bg-[#0f2942] text-white text-[11px] font-bold">تصدير كشف المتأخرين (CSV)</button>
+            </div>
+            <div class="max-h-60 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+              ${unreadList.map(s => `
+                <div class="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div class="font-bold text-slate-900">${escapeHtml(s.name)}</div>
+                    <div class="text-[10px] text-slate-400">${escapeHtml(s.phone || 'بدون هاتف مسجّل')}</div>
+                  </div>
+                  <button type="button" onclick="sendCircularWhatsApp('${escapeHtml(s.name)}','${escapeHtml(s.phone || '')}','${escapeHtml(c.title)}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold">تذكير واتساب</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<div class="p-4 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold text-center">ممتاز! جميع المدارس الفعّالة اطّلعت على هذا التعميم.</div>`}
+        </div>
+      `);
+    }
+
+    function exportUnreadCircularCSV() {
+      const info = window.__lastUnreadCircularSchools;
+      if (!info) return;
+      exportCSV('المدارس_غير_المطلعة.csv', ['اسم المدرسة', 'المرحلة', 'المدير', 'رقم الهاتف'], info.unread.map(s => [s.name, s.stage || '', s.principal || '', s.phone || '']));
+    }
+
+    function sendCircularWhatsApp(schoolName, phone, title) {
+      const cleanPhone = String(phone || '').replace(/[^0-9]/g, '');
+      const normalized = cleanPhone.startsWith('0') ? ('964' + cleanPhone.slice(1)) : cleanPhone;
+      const msg = `تحية طيبة إدارة ${schoolName}،\nنرجو التفضل بالاطلاع وتأكيد قراءة التعميم الرسمي: «${title}» عبر بوابة قسم تربية الحجاج الإلكترونية.`;
+      const url = normalized ? `https://wa.me/${normalized}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(url, '_blank', 'noopener');
+    }
+
+    // --- Feature 2: Smart OCR Text Extraction Helper ---
+    function openOcrHelperModal() {
+      openModal('استخراج ذكي لبيانات الكتاب (OCR)', `
+        <div class="space-y-4">
+          <p class="text-xs text-slate-600 leading-6">الصق نص الكتاب (أو نصاً منسوخاً من صورة) ليستخرج النظام <strong>رقم الكتاب</strong> و<strong>تاريخه</strong> تلقائياً، أو ارفع صورة واضحة للتجربة عبر محرك القراءة الضوئية.</p>
+          <textarea id="ocr-raw-text" rows="4" placeholder="مثال: العدد: 145/2026  التاريخ: 2026-12-24  الموضوع: مباشـرة..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600"></textarea>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="parseOcrFields()" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">استخراج الحقول تلقائياً</button>
+          </div>
+          <div id="ocr-result-box" class="hidden p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5"></div>
+        </div>
+      `);
+    }
+
+    function parseOcrFields() {
+      const txt = (document.getElementById('ocr-raw-text')?.value || '').trim();
+      const box = document.getElementById('ocr-result-box');
+      if (!box) return;
+      const numMatch = txt.match(/(?:العدد|رقم\s*الكتاب|رقم)[:\s-]*([0-9]{1,6}(?:\/[0-9]{2,4})?)/i);
+      const dateMatch = txt.match(/([0-9]{4}[\/-][0-9]{1,2}[\/-][0-9]{1,2}|[0-9]{1,2}[\/-][0-9]{1,2}[\/-][0-9]{4})/);
+      const subjMatch = txt.match(/(?:الموضوع|م)[:\s\/-]+([^\n]{3,80})/i);
+      box.innerHTML = `
+        <div class="font-bold text-slate-900">البيانات المستخرجة:</div>
+        <div>رقم الكتاب: <strong class="font-mono text-teal-700">${escapeHtml(numMatch ? numMatch[1] : 'غير واضح')}</strong></div>
+        <div>التاريخ: <strong class="font-mono text-teal-700">${escapeHtml(dateMatch ? dateMatch[1] : 'غير واضح')}</strong></div>
+        <div>الموضوع المقترح: <strong class="text-slate-800">${escapeHtml(subjMatch ? subjMatch[1].trim() : 'غير واضح')}</strong></div>
+      `;
+      box.classList.remove('hidden');
+    }
+
+    // --- Feature 3: 360° School Profile Modal ---
+    function openSchoolProfileModal(schoolId) {
+      const s = (state.schools || []).find(x => x.id === schoolId);
+      if (!s) return;
+      const letters = (state.letters || []).filter(l => l.fromEntityId === s.id || l.toEntityId === s.id || l.fromName === s.name || l.toName === s.name);
+      const overdue = letters.filter(isOverdue);
+      const unreadCir = (state.circulars || []).filter(c => !((c.readBy || []).includes(s.id) || (c.readBy || []).includes(s.name)));
+      const visits = ((state.settings && state.settings.supervisorVisits) || []).filter(v => v.schoolId === s.id || v.schoolName === s.name);
+      openModal(`سجل المدرسة الموحّد (360°): ${escapeHtml(s.name)}`, `
+        <div id="print-area" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+            <div>
+              <h4 class="text-base font-extrabold text-slate-900">${escapeHtml(s.name)}</h4>
+              <p class="text-xs text-slate-500">المرحلة: ${escapeHtml(s.stage || '-')} • المدير: ${escapeHtml(s.principal || '-')} • الهاتف: ${escapeHtml(s.phone || '-')}</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${overdue.length > 0 ? 'bg-rose-100 text-rose-700' : (unreadCir.length > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700')}">${overdue.length > 0 ? 'بحاجة متابعة عاجلة' : (unreadCir.length > 0 ? 'قيد المتابعة' : 'ملتزمة')}</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><div class="text-slate-500">إجمالي الكتب</div><div class="text-lg font-extrabold">${letters.length}</div></div>
+            <div class="p-3 rounded-xl bg-rose-50 border border-rose-200"><div class="text-rose-700">كتب متأخرة</div><div class="text-lg font-extrabold text-rose-700">${overdue.length}</div></div>
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200"><div class="text-amber-800">تعميمات غير مقروءة</div><div class="text-lg font-extrabold text-amber-800">${unreadCir.length}</div></div>
+            <div class="p-3 rounded-xl bg-teal-50 border border-teal-200"><div class="text-teal-700">زيارات مشرفين</div><div class="text-lg font-extrabold text-teal-700">${visits.length}</div></div>
+          </div>
+          <div>
+            <h5 class="text-xs font-extrabold text-slate-700 mb-2">آخر الكتب المرتبطة بالمدرسة</h5>
+            <div class="max-h-48 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl text-xs">
+              ${letters.length === 0 ? '<p class="p-4 text-center text-slate-400">لا توجد كتب مسجلة لهذه المدرسة بعد.</p>' : letters.slice(0, 8).map(l => `
+                <div class="px-3 py-2 flex items-center justify-between gap-2">
+                  <div class="truncate"><strong>${escapeHtml(l.bookNo)}</strong> — ${escapeHtml(l.subject)}</div>
+                  ${statusBadge(l)}
+                </div>`).join('')}
+            </div>
+          </div>
+          <div class="no-print flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onclick="window.print()" class="px-4 py-2 rounded-xl bg-[#0f2942] text-white text-xs font-bold">طباعة تقرير المدرسة</button>
+            <button type="button" onclick="openIssueLetterModal('${s.id}')" class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">إصدار كتاب مباشر</button>
+          </div>
+        </div>
+      `);
+    }
+
+    // --- Feature 4: WhatsApp Overdue Reminder ---
+    function openWhatsAppReminder(letterId) {
+      const l = (state.letters || []).find(x => x.id === letterId);
+      if (!l) return;
+      const sch = (state.schools || []).find(s => s.id === l.fromEntityId || s.id === l.toEntityId || s.name === l.toName || s.name === l.fromName);
+      const rawPhone = String((sch && sch.phone) || '').replace(/[^0-9]/g, '');
+      const phone = rawPhone.startsWith('0') ? ('964' + rawPhone.slice(1)) : rawPhone;
+      const msg = `تحية طيبة،\nتذكير رسمي من قسم تربية الحجاج بخصوص الكتاب المرقم (${l.bookNo}) والمؤرخ (${l.bookDate})\nالموضوع: ${l.subject}\nيرجى استكمال الإجراء بأقرب وقت لتجاوز المهلة المحددة (${l.dueDate || '-'}).`;
+      const url = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(url, '_blank', 'noopener');
+    }
+
+    // --- Feature 5: Monthly Official PDF Performance Report ---
+    function openMonthlyReportModal() {
+      const incoming = (state.letters || []).filter(l => l.direction === 'incoming');
+      const outgoing = (state.letters || []).filter(l => l.direction === 'outgoing');
+      const done = incoming.filter(l => ['completed_by_division', 'original_received', 'archived'].includes(l.status));
+      const overdue = incoming.filter(isOverdue);
+      const rate = incoming.length > 0 ? Math.round((done.length / incoming.length) * 100) : 100;
+      const divRows = (state.divisions || []).map(d => {
+        const assigned = incoming.filter(l => l.toEntityId === d.id);
+        const dDone = assigned.filter(l => ['completed_by_division', 'original_received', 'archived'].includes(l.status)).length;
+        const dOver = assigned.filter(isOverdue).length;
+        const dRate = assigned.length > 0 ? Math.round((dDone / assigned.length) * 100) : 100;
+        return { name: d.name, total: assigned.length, done: dDone, over: dOver, rate: dRate };
+      });
+      const rptCode = 'RPT-' + todayDateStr().replace(/-/g, '');
+      openModal('تقرير الأداء الشهري الرسمي (جاهز للطباعة / PDF)', `
+        <div id="print-area" class="official-letter rounded-2xl p-6 space-y-5">
+          <div class="flex items-center justify-between gap-3 border-b-2 border-[#0f2942] pb-4">
+            <div>
+              <p class="text-[11px] font-bold text-teal-700">${escapeHtml(state.settings.ministryLine)}</p>
+              <h3 class="text-lg font-extrabold text-slate-900">${escapeHtml(state.settings.departmentName)}</h3>
+              <p class="text-xs text-slate-500 mt-0.5">تقرير الأداء الإداري والالتزام بالمهل • تاريخ الإصدار: ${todayDateStr()}</p>
+            </div>
+            <div id="monthly-rpt-qr" class="shrink-0"></div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center text-xs">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><div class="text-slate-500">الوارد</div><div class="text-xl font-extrabold text-slate-900">${incoming.length}</div></div>
+            <div class="p-3 rounded-xl bg-sky-50 border border-sky-200"><div class="text-sky-700">الصادر</div><div class="text-xl font-extrabold text-sky-700">${outgoing.length}</div></div>
+            <div class="p-3 rounded-xl bg-rose-50 border border-rose-200"><div class="text-rose-700">المتأخر</div><div class="text-xl font-extrabold text-rose-700">${overdue.length}</div></div>
+            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-emerald-700">نسبة الإنجاز</div><div class="text-xl font-extrabold text-emerald-700">${rate}%</div></div>
+          </div>
+          <table class="w-full text-right text-xs border border-slate-200">
+            <thead class="bg-slate-50 border-b border-slate-200">
+              <tr><th class="px-3 py-2 font-bold">الشعبة / الوحدة</th><th class="px-3 py-2 font-bold">المحال</th><th class="px-3 py-2 font-bold">المنجز</th><th class="px-3 py-2 font-bold">المتأخر</th><th class="px-3 py-2 font-bold">الإنجاز</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${divRows.length === 0 ? '<tr><td colspan="5" class="p-3 text-center text-slate-400">لا توجد شعب مسجلة.</td></tr>' : divRows.map(r => `<tr><td class="px-3 py-2 font-bold">${escapeHtml(r.name)}</td><td class="px-3 py-2">${r.total}</td><td class="px-3 py-2 text-emerald-700 font-bold">${r.done}</td><td class="px-3 py-2 text-rose-600 font-bold">${r.over}</td><td class="px-3 py-2 font-extrabold">${r.rate}%</td></tr>`).join('')}
+            </tbody>
+          </table>
+          <div class="flex items-center justify-between pt-4 border-t border-slate-200 text-xs">
+            <span class="text-slate-500">رمز التقرير: <strong class="font-mono">${rptCode}</strong></span>
+            <span class="font-extrabold text-[#0f2942]">توقيع مدير القسم: ${escapeHtml(state.settings.managerName || 'مدير القسم')}</span>
+          </div>
+          <div class="no-print flex justify-end gap-2 pt-2">
+            <button type="button" onclick="window.print()" class="px-5 py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold">طباعة / حفظ كـ PDF</button>
+          </div>
+        </div>
+      `);
+      setTimeout(() => renderQR('monthly-rpt-qr', rptCode), 100);
+    }
+
+    // --- Feature 6: Electronic Seal / Signature PIN Verification ---
+    function openSetSealPinModal() {
+      openModal('إعداد رمز PIN للتوقيع والختم الإلكتروني', `
+        <form id="seal-pin-form" class="space-y-4">
+          <p class="text-xs text-slate-600 leading-6">رمز PIN خاص بمدير القسم لتوقيع الكتب الرسمية إلكترونياً داخل النظام (يُحفظ مشفّراً بخوارزمية SHA-256).</p>
+          <input id="seal-pin-input" type="password" minlength="4" maxlength="12" required placeholder="أدخل رمز PIN من 4 إلى 12 خانة" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm outline-none" />
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0f2942] text-white text-xs font-bold">حفظ رمز التوقيع الإلكتروني</button>
+        </form>
+      `);
+      document.getElementById('seal-pin-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const pin = document.getElementById('seal-pin-input').value.trim();
+        state.settings.sealPinHash = await hashPassword(pin);
+        addAudit('إعداد ختم إلكتروني', 'تم تحديث رمز PIN للتوقيع والختم الإلكتروني');
+        saveState();
+        closeModal();
+        showToast('تم حفظ رمز التوقيع الإلكتروني بنجاح');
+      });
+    }
+
+    // --- Feature 7: Smart Administrative Orders Generator («الأمر الإداري الذكي») ---
+    const V7_SMART_TEMPLATES = [
+      { id: 'start', title: 'أمر إداري بالمباشرة', subject: 'أمر إداري بالمباشرة بالدوام', body: (d) => `إشارةً إلى موافقة المديرية العامة للتربية، تقرر مباشرة الموظف/ة (${d.emp}) في (${d.place}) اعتباراً من تاريخ (${d.date}) وذلك لعدم وجود مانع قانوني أو إداري.\nيرجى اتخاذ ما يلزم وإعلامنا.` },
+      { id: 'detach', title: 'أمر إداري بالانفكاك', subject: 'أمر إداري بالانفكاك', body: (d) => `استناداً إلى الأمر الإداري المرقم (${d.ref || '—'})، تقرر انفكاك الموظف/ة (${d.emp}) من (${d.place}) اعتباراً من تاريخ (${d.date}) وإحالته للجهة المعنية أصولياً.` },
+      { id: 'service', title: 'تأييد استمرار بالخدمة', subject: 'تأييد استمرار بالخدمة', body: (d) => `نؤيد لكم أن الموظف/ة (${d.emp}) هو أحد منتسبي (${d.place}) ومستمر بالدوام الرسمي لغاية تاريخ (${d.date})، وقد أُعطي هذا التأييد بناءً على طلبه لتقديمه إلى (${d.ref || 'الجهة المعنية'}).` },
+      { id: 'leave', title: 'منح إجازة اعتيادية', subject: 'منح إجازة اعتيادية', body: (d) => `نوافق على منح الموظف/ة (${d.emp}) من (${d.place}) إجازة اعتيادية براتب تام لمدة (${d.ref || '—'}) يوم اعتباراً من تاريخ (${d.date})، مع تأمين البديل أصولياً.` },
+      { id: 'transfer', title: 'أمر إداري بالنقل', subject: 'أمر إداري بالنقل / التنسيب', body: (d) => `لمقتضيات مصلحة العمل واستناداً إلى الصلاحيات المخوّلة لنا، تقرر نقل الموظف/ة (${d.emp}) إلى (${d.place}) اعتباراً من تاريخ (${d.date}) مع تصفية الذمة أصولياً.` },
+      { id: 'committee', title: 'تشكيل لجنة إدارية', subject: 'أمر إداري بتشكيل لجنة', body: (d) => `تقرر تشكيل لجنة في (${d.place}) برئاسة (${d.emp}) ومهمتها (${d.ref || 'تنفيذ المهام الموكلة'}) على أن تنجز أعمالها وترفع محضرها خلال المدة المقررة اعتباراً من (${d.date}).` }
+    ];
+
+    function renderSmartOrdersView(container) {
+      const first = V7_SMART_TEMPLATES[0];
+      container.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-6 glass-card rounded-2xl p-5 space-y-4">
+            <h3 class="text-sm font-extrabold text-slate-900">تعبئة بيانات الأمر الإداري</h3>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">نوع القالب</label>
+              <select id="so-tpl" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                ${V7_SMART_TEMPLATES.map(t => `<option value="${t.id}">${escapeHtml(t.title)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">اسم الموظف / رئيس اللجنة</label>
+              <input id="so-emp" type="text" placeholder="الاسم الثلاثي" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">المدرسة / الشعبة</label>
+                <input id="so-place" list="so-places-list" placeholder="اختر أو اكتب..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+                <datalist id="so-places-list">
+                  ${(state.schools || []).map(s => `<option value="${escapeHtml(s.name)}">`).join('')}
+                  ${(state.divisions || []).map(d => `<option value="${escapeHtml(d.name)}">`).join('')}
+                </datalist>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
+                <input id="so-date" type="date" value="${todayDateStr()}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">تفاصيل إضافية (رقم كتاب / عدد أيام / مهمة اللجنة)</label>
+              <input id="so-ref" type="text" placeholder="اختياري..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+            </div>
+            <label class="flex items-center gap-2 text-xs font-bold text-teal-800 cursor-pointer">
+              <input id="so-seal" type="checkbox" class="rounded border-slate-300" />
+              <span>ختم وتوقيع إلكتروني عند الإصدار (يتطلب رمز PIN)</span>
+            </label>
+            <button type="button" id="so-issue-btn" class="w-full py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-extrabold">اعتماد وإصدار كصادر رسمي</button>
+            <button type="button" onclick="openSetSealPinModal()" class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">إعداد / تغيير رمز PIN للختم الإلكتروني</button>
+          </div>
+
+          <div class="lg:col-span-6 official-letter rounded-2xl p-6 space-y-4">
+            <div class="text-center border-b-2 border-[#0f2942] pb-3">
+              <p class="text-[11px] font-bold text-teal-700">${escapeHtml(state.settings.ministryLine)}</p>
+              <h4 class="text-base font-extrabold text-slate-900">${escapeHtml(state.settings.departmentName)}</h4>
+            </div>
+            <div class="flex justify-between text-xs text-slate-600">
+              <span>العدد: <strong class="font-mono">${state.settings.nextOutgoingNo || 1}</strong></span>
+              <span>التاريخ: <strong id="so-pv-date">${todayDateStr()}</strong></span>
+            </div>
+            <div class="text-center text-sm font-extrabold text-slate-900" id="so-pv-subj">م/ ${escapeHtml(first.subject)}</div>
+            <p id="so-pv-body" class="text-sm text-slate-800 leading-8 whitespace-pre-line"></p>
+            <div class="pt-6 flex justify-between items-end text-xs">
+              <div id="so-pv-qr"></div>
+              <div class="text-center">
+                <div class="font-extrabold text-[#0f2942]">${escapeHtml(state.settings.managerName || 'مدير القسم')}</div>
+                <div class="text-[10px] text-slate-400">معاينة رسمية</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const updatePreview = () => {
+        const tplId = document.getElementById('so-tpl').value;
+        const tpl = V7_SMART_TEMPLATES.find(t => t.id === tplId) || first;
+        const d = {
+          emp: document.getElementById('so-emp').value.trim() || '..................',
+          place: document.getElementById('so-place').value.trim() || '..................',
+          date: document.getElementById('so-date').value || todayDateStr(),
+          ref: document.getElementById('so-ref').value.trim()
+        };
+        document.getElementById('so-pv-date').textContent = d.date;
+        document.getElementById('so-pv-subj').textContent = 'م/ ' + tpl.subject;
+        document.getElementById('so-pv-body').textContent = tpl.body(d).replace(/\\n/g, '\n');
+        renderQR('so-pv-qr', String(state.settings.nextOutgoingNo || 1));
+      };
+      ['so-tpl', 'so-emp', 'so-place', 'so-date', 'so-ref'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', updatePreview);
+      });
+      updatePreview();
+
+      document.getElementById('so-issue-btn').addEventListener('click', async () => {
+        const emp = document.getElementById('so-emp').value.trim();
+        const place = document.getElementById('so-place').value.trim();
+        if (!emp || !place) {
+          showToast('يرجى إدخال اسم الموظف والمدرسة/الشعبة أولاً', 'error');
+          return;
+        }
+        const wantSeal = document.getElementById('so-seal').checked;
+        let sealedNote = '';
+        if (wantSeal) {
+          if (!state.settings.sealPinHash) {
+            showToast('اضبط رمز PIN للختم الإلكتروني أولاً', 'error');
+            return;
+          }
+          const enteredPin = prompt('أدخل رمز PIN للتوقيع والختم الإلكتروني:');
+          if (!enteredPin) return;
+          const ok = await verifyPassword(enteredPin, state.settings.sealPinHash);
+          if (!ok.ok) {
+            showToast('رمز PIN غير صحيح — تم إلغاء الإصدار', 'error');
+            return;
+          }
+          sealedNote = `\n[موقّع ومختوم إلكترونياً من قبل ${state.settings.managerName || 'مدير القسم'} — ${nowStr()}]`;
+        }
+        const tpl = V7_SMART_TEMPLATES.find(t => t.id === document.getElementById('so-tpl').value) || first;
+        const bookNo = String(state.settings.nextOutgoingNo || 1);
+        state.settings.nextOutgoingNo = (Number(state.settings.nextOutgoingNo) || 1) + 1;
+        const d = { emp, place, date: document.getElementById('so-date').value || todayDateStr(), ref: document.getElementById('so-ref').value.trim() };
+        const newLetter = {
+          id: 'l_out_' + Date.now(),
+          direction: 'outgoing',
+          bookNo,
+          bookDate: d.date,
+          subject: `${tpl.subject} — ${emp}`,
+          body: tpl.body(d).replace(/\\n/g, '\n') + sealedNote,
+          fromEntityId: currentUser.entityId || 'dept',
+          fromName: state.settings.departmentName,
+          toEntityId: 'external',
+          toName: place,
+          priority: 'normal',
+          status: 'original_received',
+          endorsement: wantSeal ? 'موقّع ومختوم إلكترونياً' : '',
+          attachments: [],
+          history: [{ time: nowStr(), actor: currentUser.name, note: `إصدار تلقائي عبر مولّد الأمر الإداري الذكي` }],
+          updatedAt: nowStr()
+        };
+        state.letters.unshift(newLetter);
+        addAudit('إصدار أمر إداري ذكي', `كتاب صادر رقم ${bookNo}: ${newLetter.subject}`);
+        saveState();
+        showToast(`تم إصدار الكتاب الصادر رقم ${bookNo} بنجاح`);
+        openLetterDetail(newLetter.id);
+      });
+    }
+
+    // --- Feature 8: Interactive Schools Status Map («خريطة حالة المدارس») ---
+    window.__mapStageFilter = 'all';
+    function renderSchoolsMapView(container) {
+      const stageF = window.__mapStageFilter || 'all';
+      const activeSch = (state.schools || []).filter(s => s.active !== false && (stageF === 'all' || s.stage === stageF));
+      const enriched = activeSch.map(s => {
+        const letters = (state.letters || []).filter(l => l.fromEntityId === s.id || l.toEntityId === s.id);
+        const overdue = letters.filter(isOverdue).length;
+        const unread = (state.circulars || []).filter(c => !((c.readBy || []).includes(s.id) || (c.readBy || []).includes(s.name))).length;
+        const status = overdue > 0 ? 'red' : (unread > 0 ? 'amber' : 'green');
+        return { s, overdue, unread, status };
+      });
+      const counts = {
+        green: enriched.filter(x => x.status === 'green').length,
+        amber: enriched.filter(x => x.status === 'amber').length,
+        red: enriched.filter(x => x.status === 'red').length
+      };
+      container.innerHTML = `
+        <div class="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">ملتزمة: ${counts.green}</span>
+            <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800">قيد المتابعة: ${counts.amber}</span>
+            <span class="px-3 py-1 rounded-full bg-rose-100 text-rose-800">متأخرة: ${counts.red}</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5 text-xs">
+            ${['all', 'ابتدائية', 'متوسطة', 'ثانوية'].map(st => `<button type="button" onclick="window.__mapStageFilter='${st}'; renderSchoolsMapView(document.getElementById('main-content'));" class="px-3 py-1.5 rounded-xl font-bold ${stageF === st ? 'bg-[#0f2942] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${st === 'all' ? 'كل المراحل' : st}</button>`).join('')}
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
+          ${enriched.length === 0 ? '<div class="col-span-full glass-card rounded-2xl p-8 text-center text-slate-400 text-sm">لا توجد مدارس فعّالة ضمن هذه الفئة.</div>' : enriched.map(item => `
+            <button type="button" onclick="openSchoolProfileModal('${item.s.id}')" class="text-right glass-card rounded-2xl p-4 hover:shadow-md transition border-r-4 ${item.status === 'red' ? 'border-r-rose-500' : (item.status === 'amber' ? 'border-r-amber-400' : 'border-r-emerald-500')}">
+              <div class="flex items-start justify-between gap-2">
+                <div class="font-extrabold text-xs text-slate-900 leading-5">${escapeHtml(item.s.name)}</div>
+                <span class="w-3 h-3 rounded-full shrink-0 mt-1 ${item.status === 'red' ? 'bg-rose-500' : (item.status === 'amber' ? 'bg-amber-400' : 'bg-emerald-500')}"></span>
+              </div>
+              <div class="text-[11px] text-slate-500 mt-1">${escapeHtml(item.s.stage || '')}</div>
+              <div class="flex flex-wrap gap-1.5 mt-2.5 text-[10px] font-bold">
+                ${item.overdue > 0 ? `<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700">متأخر: ${item.overdue}</span>` : ''}
+                ${item.unread > 0 ? `<span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800">تعميم غير مقروء: ${item.unread}</span>` : ''}
+                ${item.overdue === 0 && item.unread === 0 ? `<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">مكتملة المتابعة</span>` : ''}
+              </div>
+            </button>`).join('')}
+        </div>
+      `;
+    }
+
+    // --- Feature 9: Supervisor Field Visits Log («دفتر زيارات المشرفين») ---
+    function renderSupervisorVisitsView(container) {
+      if (!state.settings.supervisorVisits) state.settings.supervisorVisits = [];
+      const visits = state.settings.supervisorVisits;
+      container.innerHTML = `
+        <div class="space-y-3">
+          ${visits.length === 0 ? `
+            <div class="glass-card rounded-2xl p-10 text-center text-slate-400">
+              <i data-lucide="clipboard-check" class="w-10 h-10 mx-auto mb-2 opacity-40"></i>
+              <p class="text-sm font-bold">لا توجد زيارات ميدانية مسجلة بعد.</p>
+            </div>
+          ` : visits.map(v => `
+            <div class="glass-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  <span class="px-2.5 py-0.5 rounded-full font-bold ${v.rating === 'بحاجة متابعة' ? 'bg-rose-100 text-rose-700' : 'bg-teal-100 text-teal-800'}">${escapeHtml(v.rating)}</span>
+                  <span class="text-slate-400 font-mono">${escapeHtml(v.date)}</span>
+                  <span class="text-slate-600 font-bold">المشرف: ${escapeHtml(v.supervisor)}</span>
+                </div>
+                <h4 class="text-sm font-extrabold text-slate-900">${escapeHtml(v.schoolName)}</h4>
+                <p class="text-xs text-slate-600 leading-6">${escapeHtml(v.notes)}</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="convertVisitToLetter('${v.id}')" class="px-3 py-1.5 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-[11px] font-bold">تحويل لكتاب متابعة</button>
+                <button type="button" onclick="deleteSupervisorVisit('${v.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold">حذف</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function openAddVisitModal() {
+      openModal('تسجيل زيارة إشرافية ميدانية', `
+        <form id="add-visit-form" class="space-y-3.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">المدرسة</label>
+            <select id="vis-school" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+              ${(state.schools || []).map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">اسم المشرف التربوي</label>
+              <input id="vis-sup" type="text" required value="${escapeHtml(currentUser.name || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">التقييم العام</label>
+              <select id="vis-rating" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                <option>ممتاز</option>
+                <option>جيد جداً</option>
+                <option>جيد</option>
+                <option>بحاجة متابعة</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">ملاحظات الزيارة والتوصيات</label>
+            <textarea id="vis-notes" rows="3" required placeholder="سجل الملاحظات أو الاحتياجات (صيانة، كتب، ملاك...)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none"></textarea>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">حفظ الزيارة الميدانية</button>
+        </form>
+      `);
+      document.getElementById('add-visit-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const schId = document.getElementById('vis-school').value;
+        const sch = (state.schools || []).find(s => s.id === schId);
+        if (!state.settings.supervisorVisits) state.settings.supervisorVisits = [];
+        state.settings.supervisorVisits.unshift({
+          id: 'vis_' + Date.now(),
+          schoolId: schId,
+          schoolName: sch ? sch.name : 'مدرسة',
+          supervisor: document.getElementById('vis-sup').value.trim(),
+          rating: document.getElementById('vis-rating').value,
+          notes: document.getElementById('vis-notes').value.trim(),
+          date: todayDateStr()
+        });
+        addAudit('زيارة إشرافية', `تسجيل زيارة لمدرسة ${sch ? sch.name : ''}`);
+        saveState();
+        closeModal();
+        renderCurrentTab();
+        showToast('تم حفظ الزيارة الميدانية');
+      });
+    }
+
+    function deleteSupervisorVisit(id) {
+      confirmAction('حذف سجل الزيارة', 'هل تريد حذف هذا السجل؟', 'حذف', () => {
+        state.settings.supervisorVisits = (state.settings.supervisorVisits || []).filter(v => v.id !== id);
+        saveState();
+        renderCurrentTab();
+        showToast('تم حذف سجل الزيارة', 'info');
+      });
+    }
+
+    function convertVisitToLetter(id) {
+      const v = (state.settings.supervisorVisits || []).find(x => x.id === id);
+      if (!v) return;
+      const bookNo = 'V-' + String(state.settings.nextIncomingNo || 1);
+      state.settings.nextIncomingNo = (Number(state.settings.nextIncomingNo) || 1) + 1;
+      state.letters.unshift({
+        id: 'l_vis_' + Date.now(),
+        direction: 'incoming',
+        bookNo,
+        bookDate: todayDateStr(),
+        dueDate: todayDateStr(),
+        subject: `متابعة تقرير زيارة إشرافية — ${v.schoolName}`,
+        body: `المشرف: ${v.supervisor}\nالتقييم: ${v.rating}\nالملاحظات: ${v.notes}`,
+        fromEntityId: v.schoolId,
+        fromName: v.schoolName,
+        toEntityId: 'dept',
+        toName: state.settings.departmentName,
+        priority: v.rating === 'بحاجة متابعة' ? 'urgent' : 'normal',
+        status: 'pending_endorsement',
+        endorsement: '',
+        attachments: [],
+        history: [{ time: nowStr(), actor: currentUser.name, note: 'تحويل تلقائي من دفتر زيارات المشرفين' }],
+        updatedAt: nowStr()
+      });
+      addAudit('تحويل زيارة لكتاب', `تم تحويل زيارة ${v.schoolName} إلى كتاب وارد ${bookNo}`);
+      saveState();
+      showToast(`تم إنشاء كتاب متابعة رقم ${bookNo}`);
+    }
 
     // V6 App Bootstrap
     (function bootstrapV6() {
