@@ -6812,12 +6812,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
     // --- Feature 8: Interactive Schools Status Map («خريطة حالة المدارس») ---
     // Al-Hajjaj Subdistrict, Baiji District, Salah al-Din Governorate, Iraq
     const HAJJAJ_CENTER = [34.8386, 43.5325];
-    const HAJJAJ_BOUNDS = [[34.77, 43.44], [34.91, 43.62]];
-    const HAJJAJ_OUTLINE = [
-      [34.872, 43.495], [34.878, 43.522], [34.865, 43.550], [34.842, 43.562],
-      [34.812, 43.558], [34.798, 43.538], [34.803, 43.505], [34.825, 43.485],
-      [34.852, 43.482]
-    ];
+    // Flexible ~30 km radius around Al-Hajjaj center (34.8386, 43.5325)
+    const HAJJAJ_BOUNDS = [[34.5686, 43.2025], [35.1086, 43.8625]];
     window.__mapStageFilter = window.__mapStageFilter || 'all';
     window.__mapPickingSchoolId = null;
     window.__hajjajMapInstance = null;
@@ -6866,7 +6862,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       if (hint) {
         if (s) {
           hint.classList.remove('hidden');
-          hint.innerHTML = `انقر الآن على موقع <strong>«${escapeHtml(s.name)}»</strong> داخل حدود ناحية الحجاج لتثبيت الدبوس. <button type="button" onclick="cancelPickingSchoolLocation()" class="underline font-extrabold mr-2">إلغاء</button>`;
+          hint.innerHTML = `انقر الآن على موقع <strong>«${escapeHtml(s.name)}»</strong> على الخارطة لتثبيت الدبوس. <button type="button" onclick="cancelPickingSchoolLocation()" class="underline font-extrabold mr-2">إلغاء</button>`;
         } else {
           hint.classList.add('hidden');
         }
@@ -6918,7 +6914,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-xs">
             <div class="text-slate-600 font-bold">
-              الحدود الجغرافية: <span class="text-[#0f2942]">ناحية الحجاج — قضاء بيجي — محافظة صلاح الدين</span>
+              نطاق الخارطة: <span class="text-[#0f2942]">نطاق مرن (30 كم حول ناحية الحجاج — قضاء بيجي، صلاح الدين)</span>
             </div>
             ${editable ? `
               <div class="flex flex-wrap items-center gap-2">
@@ -7000,11 +6996,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
       const map = L.map('hajjaj-real-map', {
         center: HAJJAJ_CENTER,
-        zoom: 13,
-        minZoom: 12,
+        zoom: 12,
+        minZoom: 10,
         maxZoom: 19,
         maxBounds: HAJJAJ_BOUNDS,
-        maxBoundsViscosity: 0.9
+        maxBoundsViscosity: 0.3
       });
       window.__hajjajMapInstance = map;
 
@@ -7035,14 +7031,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         };
       }
 
-      // Approximate boundary outline for Al-Hajjaj subdistrict
-      L.polygon(HAJJAJ_OUTLINE, {
-        color: '#0f2942',
-        weight: 2,
-        dashArray: '6,6',
-        fillColor: '#0d9488',
-        fillOpacity: 0.05
-      }).addTo(map).bindTooltip('حدود ناحية الحجاج — قضاء بيجي', { direction: 'top', sticky: true });
+      // Mandatory subdistrict polygon removed — flexible 30 km range enabled.
 
       enriched.filter(x => x.hasCoords).forEach(item => {
         const color = getSchoolPinColor(item.status);
