@@ -3631,6 +3631,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         ` : ''}
 
         <div class="flex flex-wrap justify-end gap-2 mt-4 no-print">
+          ${(currentUser && (currentUser.role === 'manager' || hasPerm('canIssueLetters'))) ? `
+            <button type="button" onclick="openEditLetterModal('${l.id}')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5">
+              <i data-lucide="pencil" class="w-4 h-4"></i><span>تعديل الكتاب</span>
+            </button>
+          ` : ''}
           <button type="button" onclick="openUploadReceipt('${l.id}')" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5">
             <i data-lucide="receipt" class="w-4 h-4"></i><span>وصل الرفع الإلكتروني</span>
           </button>
@@ -3641,6 +3646,72 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         </div>
       `);
       renderQR('letter-qr-box', `${state.settings.departmentName} | كتاب: ${l.bookNo} | التاريخ: ${l.bookDate} | من: ${l.fromName} | إلى: ${l.toName} | الحالة: ${l.status}`);
+    }
+
+
+    function openEditLetterModal(letterId) {
+      const l = state.letters.find(x => x.id === letterId);
+      if (!l) return;
+      if (!currentUser || (currentUser.role !== 'manager' && !hasPerm('canIssueLetters'))) {
+        showToast('ليست لديك صلاحية تعديل الكتب', 'error');
+        return;
+      }
+      openModal(`تعديل بيانات الكتاب رقم ${escapeHtml(l.bookNo)}`, `
+        <form id="edit-letter-form" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">العدد (رقم الكتاب)</label>
+              <input id="el-bookno" type="text" required value="${escapeHtml(l.bookNo || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none font-mono" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
+              <input id="el-date" type="date" required value="${escapeHtml(l.bookDate || todayDateStr())}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">الجهة المستلمة</label>
+              <input id="el-toname" type="text" required value="${escapeHtml(l.toName || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">الأولوية</label>
+              <select id="el-priority" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                <option value="normal" ${l.priority === 'normal' ? 'selected' : ''}>عادي</option>
+                <option value="urgent" ${l.priority === 'urgent' ? 'selected' : ''}>عاجل</option>
+                <option value="secret" ${l.priority === 'secret' ? 'selected' : ''}>سري</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">موضوع الكتاب</label>
+            <input id="el-subject" type="text" required value="${escapeHtml(l.subject || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">نص الكتاب الرسمي</label>
+            <textarea id="el-body" rows="6" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm leading-7 outline-none">${escapeHtml(l.body || '')}</textarea>
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" onclick="openLetterDetail('${l.id}')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold">إلغاء</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold">حفظ التعديلات</button>
+          </div>
+        </form>
+      `);
+      document.getElementById('edit-letter-form').addEventListener('submit', e => {
+        e.preventDefault();
+        l.bookNo = document.getElementById('el-bookno').value.trim();
+        l.bookDate = document.getElementById('el-date').value;
+        l.toName = document.getElementById('el-toname').value.trim();
+        l.priority = document.getElementById('el-priority').value;
+        l.subject = document.getElementById('el-subject').value.trim();
+        l.body = document.getElementById('el-body').value;
+        l.updatedAt = nowStr();
+        if (!Array.isArray(l.history)) l.history = [];
+        l.history.push({ time: nowStr(), actor: currentUser.name, note: 'تعديل بيانات/نص الكتاب' });
+        addAudit('تعديل كتاب رسمي', `تعديل الكتاب رقم ${l.bookNo}: ${l.subject}`);
+        saveState();
+        showToast('تم حفظ تعديلات الكتاب بنجاح');
+        openLetterDetail(l.id);
+      });
     }
 
     function openIssueLetterModal(preselectedSchoolId = '') {
@@ -6483,15 +6554,32 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
     function renderSmartOrdersView(container) {
       const first = V7_SMART_TEMPLATES[0];
+      const defaultBookNo = String(state.settings.nextOutgoingNo || 1);
+      const defaultMinistry = state.settings.ministryLine || 'وزارة التربية — المديرية العامة للتربية';
+      const defaultDept = state.settings.departmentName || 'قسم تربية الحجاج';
+      const defaultManager = state.settings.managerName || 'مدير القسم';
       container.innerHTML = `
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div class="lg:col-span-6 glass-card rounded-2xl p-5 space-y-4">
-            <h3 class="text-sm font-extrabold text-slate-900">تعبئة بيانات الأمر الإداري</h3>
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-extrabold text-slate-900">تعبئة بيانات الأمر الإداري</h3>
+              <button type="button" id="so-reset-tpl-btn" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">إعادة توليد من القالب</button>
+            </div>
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">نوع القالب</label>
               <select id="so-tpl" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
                 ${V7_SMART_TEMPLATES.map(t => `<option value="${t.id}">${escapeHtml(t.title)}</option>`).join('')}
               </select>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">العدد (رقم الصادر)</label>
+                <input id="so-bookno" type="text" value="${escapeHtml(defaultBookNo)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600 font-mono" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
+                <input id="so-date" type="date" value="${todayDateStr()}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+              </div>
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">اسم الموظف / رئيس اللجنة</label>
@@ -6507,14 +6595,45 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                 </datalist>
               </div>
               <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
-                <input id="so-date" type="date" value="${todayDateStr()}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+                <label class="block text-xs font-bold text-slate-700 mb-1">تفاصيل إضافية (رقم كتاب / أيام / مهمة)</label>
+                <input id="so-ref" type="text" placeholder="اختياري..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
               </div>
             </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">تفاصيل إضافية (رقم كتاب / عدد أيام / مهمة اللجنة)</label>
-              <input id="so-ref" type="text" placeholder="اختياري..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+
+            <div class="pt-2 border-t border-slate-200 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold text-teal-800">تعديل نص الكتاب والترويسة بحرية</span>
+                <span id="so-custom-badge" class="hidden px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">معدّل يدوياً</span>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">الموضوع (عنوان الكتاب)</label>
+                <input id="so-subject-edit" type="text" value="${escapeHtml(first.subject)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">نص الكتاب الرسمي (قابل للتعديل الكامل)</label>
+                <textarea id="so-body-edit" rows="4" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm leading-7 outline-none focus:border-teal-600"></textarea>
+              </div>
+              <details class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <summary class="text-xs font-bold text-slate-700 cursor-pointer select-none">تعديل الترويسة واسم الموقّع</summary>
+                <div class="grid grid-cols-1 gap-2.5 mt-3">
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">سطر الوزارة / المديرية</label>
+                    <input id="so-ministry" type="text" value="${escapeHtml(defaultMinistry)}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white" />
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-600 mb-1">اسم القسم</label>
+                      <input id="so-dept" type="text" value="${escapeHtml(defaultDept)}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-slate-600 mb-1">اسم / صفة الموقّع</label>
+                      <input id="so-signer" type="text" value="${escapeHtml(defaultManager)}" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none bg-white" />
+                    </div>
+                  </div>
+                </div>
+              </details>
             </div>
+
             <label class="flex items-center gap-2 text-xs font-bold text-teal-800 cursor-pointer">
               <input id="so-seal" type="checkbox" class="rounded border-slate-300" />
               <span>ختم وتوقيع إلكتروني عند الإصدار (يتطلب رمز PIN)</span>
@@ -6525,11 +6644,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
           <div class="lg:col-span-6 official-letter rounded-2xl p-6 space-y-4">
             <div class="text-center border-b-2 border-[#0f2942] pb-3">
-              <p class="text-[11px] font-bold text-teal-700">${escapeHtml(state.settings.ministryLine)}</p>
-              <h4 class="text-base font-extrabold text-slate-900">${escapeHtml(state.settings.departmentName)}</h4>
+              <p id="so-pv-ministry" class="text-[11px] font-bold text-teal-700">${escapeHtml(defaultMinistry)}</p>
+              <h4 id="so-pv-dept" class="text-base font-extrabold text-slate-900">${escapeHtml(defaultDept)}</h4>
             </div>
             <div class="flex justify-between text-xs text-slate-600">
-              <span>العدد: <strong class="font-mono">${state.settings.nextOutgoingNo || 1}</strong></span>
+              <span>العدد: <strong id="so-pv-bookno" class="font-mono">${escapeHtml(defaultBookNo)}</strong></span>
               <span>التاريخ: <strong id="so-pv-date">${todayDateStr()}</strong></span>
             </div>
             <div class="text-center text-sm font-extrabold text-slate-900" id="so-pv-subj">م/ ${escapeHtml(first.subject)}</div>
@@ -6537,7 +6656,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
             <div class="pt-6 flex justify-between items-end text-xs">
               <div id="so-pv-qr"></div>
               <div class="text-center">
-                <div class="font-extrabold text-[#0f2942]">${escapeHtml(state.settings.managerName || 'مدير القسم')}</div>
+                <div id="so-pv-signer" class="font-extrabold text-[#0f2942]">${escapeHtml(defaultManager)}</div>
                 <div class="text-[10px] text-slate-400">معاينة رسمية</div>
               </div>
             </div>
@@ -6545,34 +6664,81 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         </div>
       `;
 
-      const updatePreview = () => {
+      let manualEdited = false;
+      const setManualFlag = (flag) => {
+        manualEdited = flag;
+        const badge = document.getElementById('so-custom-badge');
+        if (badge) badge.classList.toggle('hidden', !flag);
+      };
+
+      const renderPreviewOnly = () => {
+        const bookNo = document.getElementById('so-bookno').value.trim() || defaultBookNo;
+        const dateVal = document.getElementById('so-date').value || todayDateStr();
+        const subjVal = document.getElementById('so-subject-edit').value.trim() || first.subject;
+        const bodyVal = document.getElementById('so-body-edit').value;
+        const minVal = document.getElementById('so-ministry').value.trim() || defaultMinistry;
+        const deptVal = document.getElementById('so-dept').value.trim() || defaultDept;
+        const signerVal = document.getElementById('so-signer').value.trim() || defaultManager;
+        document.getElementById('so-pv-bookno').textContent = bookNo;
+        document.getElementById('so-pv-date').textContent = dateVal;
+        document.getElementById('so-pv-subj').textContent = subjVal.startsWith('م/') ? subjVal : 'م/ ' + subjVal;
+        document.getElementById('so-pv-body').textContent = bodyVal;
+        document.getElementById('so-pv-ministry').textContent = minVal;
+        document.getElementById('so-pv-dept').textContent = deptVal;
+        document.getElementById('so-pv-signer').textContent = signerVal;
+        renderQR('so-pv-qr', bookNo);
+      };
+
+      const updateFromTemplate = (force = false) => {
         const tplId = document.getElementById('so-tpl').value;
         const tpl = V7_SMART_TEMPLATES.find(t => t.id === tplId) || first;
-        const d = {
-          emp: document.getElementById('so-emp').value.trim() || '..................',
-          place: document.getElementById('so-place').value.trim() || '..................',
-          date: document.getElementById('so-date').value || todayDateStr(),
-          ref: document.getElementById('so-ref').value.trim()
-        };
-        document.getElementById('so-pv-date').textContent = d.date;
-        document.getElementById('so-pv-subj').textContent = 'م/ ' + tpl.subject;
-        document.getElementById('so-pv-body').textContent = tpl.body(d).replace(/\\n/g, '\n');
-        renderQR('so-pv-qr', String(state.settings.nextOutgoingNo || 1));
+        if (force || !manualEdited) {
+          const d = {
+            emp: document.getElementById('so-emp').value.trim() || '..................',
+            place: document.getElementById('so-place').value.trim() || '..................',
+            date: document.getElementById('so-date').value || todayDateStr(),
+            ref: document.getElementById('so-ref').value.trim()
+          };
+          document.getElementById('so-subject-edit').value = tpl.subject;
+          document.getElementById('so-body-edit').value = tpl.body(d).replace(/\\n/g, '\n');
+          if (force) setManualFlag(false);
+        }
+        renderPreviewOnly();
       };
+
       ['so-tpl', 'so-emp', 'so-place', 'so-date', 'so-ref'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.addEventListener('input', updatePreview);
+        if (el) el.addEventListener('input', () => updateFromTemplate(id === 'so-tpl'));
       });
-      updatePreview();
+      ['so-subject-edit', 'so-body-edit'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', () => {
+          setManualFlag(true);
+          renderPreviewOnly();
+        });
+      });
+      ['so-bookno', 'so-ministry', 'so-dept', 'so-signer'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', renderPreviewOnly);
+      });
+      document.getElementById('so-reset-tpl-btn').addEventListener('click', () => {
+        updateFromTemplate(true);
+        showToast('تمت إعادة توليد النص من القالب');
+      });
+
+      updateFromTemplate(true);
 
       document.getElementById('so-issue-btn').addEventListener('click', async () => {
         const emp = document.getElementById('so-emp').value.trim();
         const place = document.getElementById('so-place').value.trim();
-        if (!emp || !place) {
-          showToast('يرجى إدخال اسم الموظف والمدرسة/الشعبة أولاً', 'error');
+        const customSubject = document.getElementById('so-subject-edit').value.trim();
+        const customBody = document.getElementById('so-body-edit').value.trim();
+        if (!customBody && (!emp || !place)) {
+          showToast('يرجى إدخال اسم الموظف والمدرسة/الشعبة أو نص الكتاب أولاً', 'error');
           return;
         }
         const wantSeal = document.getElementById('so-seal').checked;
+        const signerName = document.getElementById('so-signer').value.trim() || defaultManager;
         let sealedNote = '';
         if (wantSeal) {
           if (!state.settings.sealPinHash) {
@@ -6586,28 +6752,34 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
             showToast('رمز PIN غير صحيح — تم إلغاء الإصدار', 'error');
             return;
           }
-          sealedNote = `\n[موقّع ومختوم إلكترونياً من قبل ${state.settings.managerName || 'مدير القسم'} — ${nowStr()}]`;
+          sealedNote = `\n[موقّع ومختوم إلكترونياً من قبل ${signerName} — ${nowStr()}]`;
         }
         const tpl = V7_SMART_TEMPLATES.find(t => t.id === document.getElementById('so-tpl').value) || first;
-        const bookNo = String(state.settings.nextOutgoingNo || 1);
-        state.settings.nextOutgoingNo = (Number(state.settings.nextOutgoingNo) || 1) + 1;
-        const d = { emp, place, date: document.getElementById('so-date').value || todayDateStr(), ref: document.getElementById('so-ref').value.trim() };
+        const autoNo = String(state.settings.nextOutgoingNo || 1);
+        const bookNo = document.getElementById('so-bookno').value.trim() || autoNo;
+        if (bookNo === autoNo) {
+          state.settings.nextOutgoingNo = (Number(state.settings.nextOutgoingNo) || 1) + 1;
+        }
+        const d = { emp: emp || 'غير محدد', place: place || 'غير محدد', date: document.getElementById('so-date').value || todayDateStr(), ref: document.getElementById('so-ref').value.trim() };
+        const finalSubject = customSubject || `${tpl.subject}${emp ? ' — ' + emp : ''}`;
+        const finalBody = (customBody || tpl.body(d).replace(/\\n/g, '\n')) + sealedNote;
+        const deptName = document.getElementById('so-dept').value.trim() || defaultDept;
         const newLetter = {
           id: 'l_out_' + Date.now(),
           direction: 'outgoing',
           bookNo,
           bookDate: d.date,
-          subject: `${tpl.subject} — ${emp}`,
-          body: tpl.body(d).replace(/\\n/g, '\n') + sealedNote,
+          subject: emp && !manualEdited && !finalSubject.includes(emp) ? `${finalSubject} — ${emp}` : finalSubject,
+          body: finalBody,
           fromEntityId: currentUser.entityId || 'dept',
-          fromName: state.settings.departmentName,
+          fromName: deptName,
           toEntityId: 'external',
-          toName: place,
+          toName: place || 'الجهة المعنية',
           priority: 'normal',
           status: 'original_received',
           endorsement: wantSeal ? 'موقّع ومختوم إلكترونياً' : '',
           attachments: [],
-          history: [{ time: nowStr(), actor: currentUser.name, note: `إصدار تلقائي عبر مولّد الأمر الإداري الذكي` }],
+          history: [{ time: nowStr(), actor: currentUser.name, note: manualEdited ? 'إصدار عبر مولّد الأمر الإداري الذكي (مع تعديل يدوي)' : 'إصدار تلقائي عبر مولّد الأمر الإداري الذكي' }],
           updatedAt: nowStr()
         };
         state.letters.unshift(newLetter);
