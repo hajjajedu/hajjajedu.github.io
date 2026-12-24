@@ -8,6 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#0f2942" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -268,10 +269,16 @@ html.dark .theme-toggle-btn {
             <button type="button" id="auth-tab-login" onclick="switchAuthTab('login')" class="px-4 py-2 rounded-lg text-xs font-bold bg-white text-[#0f2942] shadow-sm transition">تسجيل الدخول</button>
             <button type="button" id="auth-tab-register" onclick="switchAuthTab('register')" class="px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">إنشاء حساب جديد</button>
           </div>
-          <button type="button" onclick="toggleDarkMode()" class="theme-toggle-btn" title="تبديل الوضع الليلي / النهاري">
-            <i data-theme-icon data-lucide="moon" class="w-3.5 h-3.5"></i>
-            <span data-theme-label>ليلي</span>
-          </button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="openQrScannerModal()" class="theme-toggle-btn" title="مسح QR للتحقق من كتاب رسمي">
+              <i data-lucide="scan-line" class="w-3.5 h-3.5 text-teal-600"></i>
+              <span>تحقق QR</span>
+            </button>
+            <button type="button" onclick="toggleDarkMode()" class="theme-toggle-btn" title="تبديل الوضع الليلي / النهاري">
+              <i data-theme-icon data-lucide="moon" class="w-3.5 h-3.5"></i>
+              <span data-theme-label>ليلي</span>
+            </button>
+          </div>
           </div>
           <h2 id="auth-heading" class="text-2xl font-extrabold text-slate-900">تسجيل الدخول</h2>
           <p id="auth-subheading" class="text-sm text-slate-500 mt-1">أدخل اسم المستخدم وكلمة المرور الخاصة بك للدخول إلى النظام.</p>
@@ -445,10 +452,16 @@ html.dark .theme-toggle-btn {
           <p id="page-subtitle" class="text-xs sm:text-sm text-slate-500 mt-0.5"></p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button type="button" onclick="toggleDarkMode()" class="theme-toggle-btn" title="تبديل الوضع الليلي / النهاري">
-            <i data-theme-icon data-lucide="moon" class="w-3.5 h-3.5"></i>
-            <span data-theme-label>ليلي</span>
-          </button>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="openQrScannerModal()" class="theme-toggle-btn" title="مسح QR للتحقق من كتاب رسمي">
+              <i data-lucide="scan-line" class="w-3.5 h-3.5 text-teal-600"></i>
+              <span>تحقق QR</span>
+            </button>
+            <button type="button" onclick="toggleDarkMode()" class="theme-toggle-btn" title="تبديل الوضع الليلي / النهاري">
+              <i data-theme-icon data-lucide="moon" class="w-3.5 h-3.5"></i>
+              <span data-theme-label>ليلي</span>
+            </button>
+          </div>
           <button id="cloud-status-pill" type="button" onclick="manualCloudSync()" title="اضغط للمزامنة الفورية مع قاعدة البيانات السحابية"
             class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-bold shadow-xs transition">
             <span id="cloud-status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
@@ -5806,13 +5819,22 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
     function exitQrVerifyView() {
       window.__activeQrVerifyCode = '';
-      const url = new URL(window.location.href);
-      url.searchParams.delete('verify');
-      window.history.replaceState({}, '', url.pathname + url.search);
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('verify');
+        window.history.replaceState({}, '', url.pathname + url.search);
+      } catch (e) {}
       const qv = document.getElementById('qr-verify-view');
       const lv = document.getElementById('login-view');
+      const av = document.getElementById('app-view');
       if (qv) qv.classList.add('hidden');
-      if (lv && !currentUser) lv.classList.remove('hidden');
+      if (currentUser) {
+        if (av) av.classList.remove('hidden');
+        if (typeof renderCurrentTab === 'function') renderCurrentTab();
+      } else {
+        if (lv) lv.classList.remove('hidden');
+      }
+      if (window.lucide) lucide.createIcons();
     }
 
     function renderQrVerifyView(code) {
@@ -5898,6 +5920,155 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       });
     }
+
+
+    // =========================================================================
+    // V6.2: In-App QR Camera Scanner (Live Camera + Image Upload + Manual Check)
+    // =========================================================================
+    let _activeHtml5Qr = null;
+
+    function extractQrVerifyCode(decodedText) {
+      const raw = String(decodedText || '').trim();
+      if (!raw) return '';
+      try {
+        if (/^https?:\/\//i.test(raw)) {
+          const u = new URL(raw);
+          const v = u.searchParams.get('verify');
+          if (v) return v.trim();
+        }
+      } catch (e) {}
+      const m = raw.match(/[?&]verify=([^&#]+)/i);
+      if (m && m[1]) {
+        try { return decodeURIComponent(m[1]).trim(); } catch (e) { return m[1].trim(); }
+      }
+      return raw;
+    }
+
+    async function stopQrScanner() {
+      if (_activeHtml5Qr) {
+        const inst = _activeHtml5Qr;
+        _activeHtml5Qr = null;
+        try { await inst.stop(); } catch (e) {}
+        try { await inst.clear(); } catch (e) {}
+      }
+    }
+
+    function _handleQrVerifySuccess(rawText) {
+      const code = extractQrVerifyCode(rawText);
+      if (!code) {
+        showToast('تعذر قراءة رقم الكتاب من الكود', 'error');
+        return;
+      }
+      stopQrScanner().finally(() => {
+        closeModal();
+        window.__activeQrVerifyCode = code;
+        renderQrVerifyView(code);
+        showToast('تم مسح الكود وعرض حالة الكتاب');
+      });
+    }
+
+    async function startLiveQrCamera() {
+      const statusEl = document.getElementById('qr-cam-status');
+      const readerEl = document.getElementById('qr-reader-box');
+      if (!readerEl) return;
+      if (!window.Html5Qrcode) {
+        if (statusEl) {
+          statusEl.textContent = 'مكتبة الكاميرا لم تتحمل بعد — تحقق من اتصال الإنترنت أو استخدم رفع الصورة / الإدخال اليدوي.';
+          statusEl.className = 'text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-2.5';
+        }
+        return;
+      }
+      await stopQrScanner();
+      if (statusEl) {
+        statusEl.textContent = 'جاري تشغيل الكاميرا الخلفية... وجّه الكاميرا نحو رمز QR.';
+        statusEl.className = 'text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 rounded-xl p-2.5';
+      }
+      try {
+        _activeHtml5Qr = new Html5Qrcode('qr-reader-box');
+        await _activeHtml5Qr.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decodedText) => _handleQrVerifySuccess(decodedText),
+          () => {}
+        );
+      } catch (err) {
+        _activeHtml5Qr = null;
+        if (statusEl) {
+          statusEl.textContent = 'تعذر فتح الكاميرا (تأكد من منح الإذن أو وجود كاميرا). يمكنك رفع صورة الكود أو إدخال رقم الكتاب يدوياً أدناه.';
+          statusEl.className = 'text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2.5';
+        }
+      }
+    }
+
+    function openQrScannerModal() {
+      openModal('كاميرا التحقق من الكتب الرسمية (QR)', `
+        <div class="space-y-4">
+          <div id="qr-cam-status" class="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+            اضغط تشغيل الكاميرا أو ارفع صورة كود QR للتحقق الفوري من صحة الكتاب.
+          </div>
+          <div id="qr-reader-box" class="w-full rounded-2xl overflow-hidden bg-slate-900 min-h-[220px] flex items-center justify-center border border-slate-200"></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button type="button" onclick="startLiveQrCamera()" class="py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-1.5">
+              <i data-lucide="camera" class="w-4 h-4"></i><span>تشغيل الكاميرا</span>
+            </button>
+            <label class="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+              <i data-lucide="image-up" class="w-4 h-4"></i><span>رفع صورة QR</span>
+              <input id="qr-file-input" type="file" accept="image/*" class="hidden" />
+            </label>
+          </div>
+          <div class="border-t border-slate-200 pt-3">
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">أو التحقق يدوياً برقم الكتاب:</label>
+            <form id="qr-manual-form" class="flex gap-2">
+              <input id="qr-manual-input" type="text" placeholder="مثال: 105 أو 124/2026" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+              <button type="submit" class="px-4 py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold">تحقق</button>
+            </form>
+          </div>
+        </div>
+      `);
+      if (window.lucide) lucide.createIcons();
+
+      // Auto-start camera cleanly if available
+      startLiveQrCamera();
+
+      // Upload image fallback
+      const fileInput = document.getElementById('qr-file-input');
+      if (fileInput) {
+        fileInput.addEventListener('change', async e => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          if (!window.Html5Qrcode) {
+            showToast('مكتبة قراءة QR غير متاحة حالياً', 'error');
+            return;
+          }
+          await stopQrScanner();
+          try {
+            const tempQr = new Html5Qrcode('qr-reader-box');
+            const decoded = await tempQr.scanFile(f, true);
+            _handleQrVerifySuccess(decoded);
+          } catch (err) {
+            showToast('لم يتم العثور على رمز QR واضح داخل الصورة', 'error');
+          }
+        });
+      }
+
+      // Manual verify form
+      const mForm = document.getElementById('qr-manual-form');
+      if (mForm) {
+        mForm.addEventListener('submit', e => {
+          e.preventDefault();
+          const val = (document.getElementById('qr-manual-input')?.value || '').trim();
+          if (!val) return;
+          _handleQrVerifySuccess(val);
+        });
+      }
+    }
+
+    // Ensure closing the modal always releases the webcam
+    const _origCloseModalForQr = closeModal;
+    closeModal = function() {
+      stopQrScanner();
+      return _origCloseModalForQr.apply(this, arguments);
+    };
 
     // V6 App Bootstrap
     (function bootstrapV6() {
