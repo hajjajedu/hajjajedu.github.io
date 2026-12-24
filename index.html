@@ -6667,6 +6667,34 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       renderSmartOrdersView(document.getElementById('main-content'));
     }
 
+    function applyMediumKashida(text) {
+      if (!text) return '';
+      const canConnect = 'بتثجحخسشصضطظعغفقكلمنهيئ';
+      const arabicLetter = /[\u0621-\u064A]/;
+      const lamAlefNext = 'اأإآ';
+      return String(text).split(/(\s+)/).map(token => {
+        if (/^\s+$/.test(token)) return token;
+        const lettersOnly = token.replace(/[^\u0621-\u064A]/g, '');
+        if (lettersOnly.length < 4) return token;
+        const chars = Array.from(token);
+        const candidates = [];
+        for (let i = 0; i < chars.length - 1; i++) {
+          const cur = chars[i];
+          const nxt = chars[i + 1];
+          if (!canConnect.includes(cur)) continue;
+          if (!arabicLetter.test(nxt)) continue;
+          if (cur === 'ل' && lamAlefNext.includes(nxt)) continue;
+          if (cur === 'ـ' || nxt === 'ـ') continue;
+          candidates.push(i);
+        }
+        if (candidates.length === 0) return token;
+        // Choose middle connecting position for balanced medium kashida (1 tatweel per eligible word)
+        const pick = candidates[Math.floor(candidates.length / 2)];
+        chars.splice(pick + 1, 0, 'ـ');
+        return chars.join('');
+      }).join('');
+    }
+
     function formatSlashDate(isoStr) {
       if (!isoStr) return '';
       const parts = String(isoStr).split('-');
@@ -6690,17 +6718,16 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           .wm img { width: 340px; height: 340px; object-fit: contain; opacity: 0.14; }
           .layer { position: relative; z-index: 1; }
           .hdr { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 10px; }
-          .hdr-col { width: 33.3%; font-size: 13px; font-weight: 800; line-height: 1.9; }
-          .hdr-right { text-align: center; }
-          .hdr-center { text-align: center; display: flex; align-items: center; justify-content: center; padding-top: 2px; }
-          .hdr-left { text-align: right; }
+          .hdr-col { font-size: 12.5px; font-weight: 800; line-height: 1.9; }
+          .hdr-right { width: 30%; text-align: center; }
+          .hdr-center { width: 18%; text-align: center; display: flex; align-items: center; justify-content: center; padding-top: 2px; }
+          .hdr-left { width: 52%; text-align: center; white-space: nowrap; }
           .diamond-rule { display: flex; align-items: center; margin: 4px 0 18px; }
-          .diamond-rule::before, .diamond-rule::after { content: '◆'; font-size: 11px; color: #000; line-height: 1; }
-          .diamond-rule span { flex: 1; border-top: 2px solid #000; margin: 0 2px; }
+          .diamond-rule span:nth-child(2) { flex: 1; border-top: 2px solid #000; margin: 0 2px; }
           .recipient { font-size: 15px; font-weight: 800; margin-bottom: 18px; }
           .subj { text-align: center; font-size: 16px; font-weight: 800; text-decoration: underline; text-underline-offset: 5px; margin: 10px 0 18px; }
           .greet { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
-          .body-txt { font-size: 15px; font-weight: 600; line-height: 2.2; white-space: pre-line; text-align: justify; }
+          .body-txt { font-size: 15px; font-weight: 600; line-height: 2.2; white-space: pre-line; text-align: justify; text-justify: kashida; text-align-last: center; padding: 0 8px; }
           .closing { text-align: center; font-size: 15px; font-weight: 800; margin-top: 36px; }
           .bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 34px; }
           .bottom-right { font-size: 12.5px; line-height: 1.85; }
@@ -6723,7 +6750,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         : 'جمال ناصر حسين';
       const defaultManagerTitle = 'مدير قسم تربية الحجاج';
       const defaultUnit = 'الشعبة الإدارية';
-      const defaultRecipient = 'كافة المدارس والجهات المعنية';
+      const defaultRecipient = '';
       const defaultCC = 'الأرشيف\nوحدة الأبنية المدرسية';
 
       container.innerHTML = `
@@ -6757,8 +6784,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               </div>
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">إلى // (الجهة الموجّه إليها الأمر)</label>
-              <input id="so-recipient" type="text" value="${escapeHtml(defaultRecipient)}" placeholder="مثال: المديرية العامة لتربية صلاح الدين / كافة المدارس..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
+              <label class="block text-xs font-bold text-slate-700 mb-1">الجهة الموجّه إليها (اختياري — اكتب «إلى» بنفسك إذا أردت)</label>
+              <input id="so-recipient" type="text" value="${escapeHtml(defaultRecipient)}" placeholder="اتركه فارغاً أو اكتب مثلاً: إلى // كافة المدارس..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:border-teal-600" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -6825,7 +6852,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                   </label>
                   <label class="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
                     <input id="so-show-greet" type="checkbox" checked class="rounded border-slate-300" />
-                    <span>إظهار عبارة «تحية طيبة:» و «مع التقدير.»</span>
+                    <span>إظهار عبارة «تحية طيبة:» و «هذا ولكم الامر مع التقدير»</span>
+                  </label>
+                  <label class="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
+                    <input id="so-kashida" type="checkbox" checked class="rounded border-slate-300" />
+                    <span>تنسيق نص الأمر الإداري بـ «كشدة متوسطة»</span>
                   </label>
                 </div>
               </details>
@@ -6850,18 +6881,18 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                 </div>
 
                 <div class="layer relative z-10">
-                  <!-- Top 3-column official header -->
-                  <div class="hdr flex items-start justify-between gap-2 pb-2">
-                    <div class="hdr-col hdr-right w-1/3 text-center text-[11px] sm:text-xs font-extrabold leading-6">
+                  <!-- Top 3-column official header (balanced widths so title stays on one line) -->
+                  <div class="hdr flex items-center justify-between gap-2 pb-2">
+                    <div class="hdr-col hdr-right text-center text-[11px] sm:text-xs font-extrabold leading-6" style="width:28%;">
                       <div>جمهورية العراق</div>
                       <div>وزارة التربية</div>
                       <img src="./saladin_emblem.png" alt="شعار تربية صلاح الدين" class="mx-auto mt-1" style="width:62px;height:62px;object-fit:contain;" />
                     </div>
-                    <div class="hdr-col hdr-center w-1/3 flex items-center justify-center pt-1">
+                    <div class="hdr-col hdr-center flex items-center justify-center" style="width:20%;">
                       <img src="./iraq_eagle.png" alt="شعار جمهورية العراق" style="width:58px;height:78px;object-fit:contain;" />
                     </div>
-                    <div class="hdr-col hdr-left w-1/3 text-right text-[10px] sm:text-[11px] font-extrabold leading-6">
-                      <div>المديرية العامة لتربية محافظة صلاح الدين</div>
+                    <div class="hdr-col hdr-left text-center text-[10px] sm:text-[11px] font-extrabold leading-6" style="width:52%;">
+                      <div class="whitespace-nowrap">المديرية العامة لتربية محافظة صلاح الدين</div>
                       <div>قســــم تربيــــة الحجــــاج</div>
                       <div id="so-pv-unit">${escapeHtml(defaultUnit)}</div>
                       <div>العدد: <span id="so-pv-bookno" class="font-mono">${escapeHtml(defaultBookNo)}</span></div>
@@ -6870,26 +6901,28 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                   </div>
 
                   <!-- Diamond horizontal divider -->
-                  <div class="diamond-rule flex items-center my-2">
+                  <div class="diamond-rule flex items-center my-3">
+                    <span class="text-[11px] leading-none text-black">◆</span>
                     <span class="flex-1 border-t-2 border-black mx-0.5"></span>
+                    <span class="text-[11px] leading-none text-black">◆</span>
                   </div>
 
-                  <!-- Recipient line -->
-                  <div class="recipient text-xs sm:text-sm font-extrabold mb-5">
-                    إلى // <span id="so-pv-recipient">${escapeHtml(defaultRecipient)}</span>
+                  <!-- Optional recipient line (hidden when empty; user writes 'إلى' if needed) -->
+                  <div id="so-pv-recipient-wrap" class="recipient hidden text-xs sm:text-sm font-extrabold mb-4 text-right">
+                    <span id="so-pv-recipient"></span>
                   </div>
 
                   <!-- Centered underlined subject -->
                   <div id="so-pv-subj" class="subj text-center text-sm sm:text-base font-extrabold underline underline-offset-4 mb-5">م/ أمر إداري</div>
 
                   <!-- Greeting -->
-                  <div id="so-pv-greet" class="greet text-xs sm:text-sm font-bold mb-3">تحية طيبة:</div>
+                  <div id="so-pv-greet" class="greet text-xs sm:text-sm font-bold mb-3 text-right">تحية طيبة:</div>
 
-                  <!-- Body text -->
-                  <p id="so-pv-body" class="body-txt text-xs sm:text-sm font-semibold leading-8 whitespace-pre-line text-justify"></p>
+                  <!-- Body text (balanced official justification) -->
+                  <p id="so-pv-body" class="body-txt text-xs sm:text-sm font-semibold leading-8 whitespace-pre-line px-2" style="text-align:justify;text-align-last:center;"></p>
 
                   <!-- Closing -->
-                  <div id="so-pv-closing" class="closing text-center text-xs sm:text-sm font-extrabold mt-8">مع التقدير.</div>
+                  <div id="so-pv-closing" class="closing text-center text-xs sm:text-sm font-extrabold mt-8">هذا ولكم الامر مع التقدير</div>
                 </div>
 
                 <!-- Bottom area: Attachments + CC (right), Signatory (left), QR (center) -->
@@ -6940,7 +6973,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const subjVal = document.getElementById('so-subject-edit').value.trim() || 'أمر إداري';
         const bodyVal = document.getElementById('so-body-edit').value;
         const unitVal = document.getElementById('so-unit').value.trim() || defaultUnit;
-        const recVal = document.getElementById('so-recipient').value.trim() || defaultRecipient;
+        const recVal = document.getElementById('so-recipient').value.trim();
         const signerVal = document.getElementById('so-signer').value.trim() || defaultManagerName;
         const signerTitleVal = document.getElementById('so-signer-title').value.trim() || defaultManagerTitle;
         const showWm = document.getElementById('so-show-wm').checked;
@@ -6950,9 +6983,14 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         document.getElementById('so-pv-date').textContent = slashDate;
         document.getElementById('so-pv-sig-date').textContent = slashDate;
         document.getElementById('so-pv-unit').textContent = unitVal;
+        const recWrap = document.getElementById('so-pv-recipient-wrap');
         document.getElementById('so-pv-recipient').textContent = recVal;
+        if (recWrap) recWrap.classList.toggle('hidden', !recVal);
         document.getElementById('so-pv-subj').textContent = subjVal.startsWith('م/') ? subjVal : 'م/ ' + subjVal;
-        document.getElementById('so-pv-body').textContent = bodyVal;
+        const useKashida = document.getElementById('so-kashida') ? document.getElementById('so-kashida').checked : true;
+        const pvBodyEl = document.getElementById('so-pv-body');
+        pvBodyEl.style.textJustify = useKashida ? 'kashida' : 'auto';
+        pvBodyEl.textContent = useKashida ? applyMediumKashida(bodyVal) : bodyVal;
         document.getElementById('so-pv-signer').textContent = signerVal;
         document.getElementById('so-pv-signer-title').textContent = signerTitleVal;
         document.getElementById('so-pv-wm').style.display = showWm ? 'flex' : 'none';
@@ -7001,7 +7039,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           renderPreviewOnly();
         });
       });
-      ['so-bookno', 'so-unit', 'so-recipient', 'so-signer', 'so-signer-title', 'so-attachments', 'so-cc', 'so-show-wm', 'so-show-greet'].forEach(id => {
+      ['so-bookno', 'so-unit', 'so-recipient', 'so-signer', 'so-signer-title', 'so-attachments', 'so-cc', 'so-show-wm', 'so-show-greet', 'so-kashida'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
           el.addEventListener('input', renderPreviewOnly);
