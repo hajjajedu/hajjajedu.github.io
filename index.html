@@ -6721,7 +6721,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           .hdr-col { font-size: 12.5px; font-weight: 800; line-height: 1.9; }
           .hdr-right { width: 30%; text-align: center; }
           .hdr-center { width: 18%; text-align: center; display: flex; align-items: center; justify-content: center; padding-top: 2px; }
-          .hdr-left { width: 52%; text-align: center; white-space: nowrap; }
+          .hdr-left { width: 52%; text-align: right; white-space: nowrap; padding-right: 10px; }
+          .hdr-meta { display: flex; gap: 6px; align-items: baseline; }
+          .hdr-meta-lbl { display: inline-block; min-width: 46px; }
           .diamond-rule { display: flex; align-items: center; margin: 4px 0 18px; }
           .diamond-rule span:nth-child(2) { flex: 1; border-top: 2px solid #000; margin: 0 2px; }
           .recipient { font-size: 15px; font-weight: 800; margin-bottom: 18px; }
@@ -6734,7 +6736,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           .bottom-left { text-align: center; min-width: 190px; font-size: 15px; font-weight: 800; line-height: 1.9; }
           .att-title { font-weight: 800; text-decoration: underline; margin-bottom: 4px; }
           ul.clean-list { margin: 2px 0 0; padding-right: 18px; list-style: disc; font-weight: 700; }
-        </style></head><body><div class="paper">${box.innerHTML}</div></body></html>`);
+        </style></head><body><div class="paper">${box.innerHTML.replace(/contenteditable="true"/g, '')}</div></body></html>`);
       win.document.close();
       win.focus();
       setTimeout(() => { win.print(); }, 450);
@@ -6891,12 +6893,12 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                     <div class="hdr-col hdr-center flex items-center justify-center" style="width:20%;">
                       <img src="./iraq_eagle.png" alt="شعار جمهورية العراق" style="width:58px;height:78px;object-fit:contain;" />
                     </div>
-                    <div class="hdr-col hdr-left text-center text-[10px] sm:text-[11px] font-extrabold leading-6" style="width:52%;">
+                    <div class="hdr-col hdr-left text-right text-[10px] sm:text-[11px] font-extrabold leading-6 pr-2" style="width:52%;">
                       <div class="whitespace-nowrap">المديرية العامة لتربية محافظة صلاح الدين</div>
-                      <div>قســــم تربيــــة الحجــــاج</div>
-                      <div id="so-pv-unit">${escapeHtml(defaultUnit)}</div>
-                      <div>العدد: <span id="so-pv-bookno" class="font-mono">${escapeHtml(defaultBookNo)}</span></div>
-                      <div>التاريخ: <span id="so-pv-date" dir="ltr">${formatSlashDate(todayDateStr())}</span></div>
+                      <div class="whitespace-nowrap">قسم تربية الحجاج</div>
+                      <div id="so-pv-unit" class="whitespace-nowrap">${escapeHtml(defaultUnit)}</div>
+                      <div class="hdr-meta flex items-baseline gap-1.5"><span class="hdr-meta-lbl inline-block min-w-[44px]">العدد:</span><span id="so-pv-bookno" class="font-mono">${escapeHtml(defaultBookNo)}</span></div>
+                      <div class="hdr-meta flex items-baseline gap-1.5"><span class="hdr-meta-lbl inline-block min-w-[44px]">التاريخ:</span><span id="so-pv-date" dir="ltr">${formatSlashDate(todayDateStr())}</span></div>
                     </div>
                   </div>
 
@@ -6913,13 +6915,13 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                   </div>
 
                   <!-- Centered underlined subject -->
-                  <div id="so-pv-subj" class="subj text-center text-sm sm:text-base font-extrabold underline underline-offset-4 mb-5">م/ أمر إداري</div>
+                  <div id="so-pv-subj" contenteditable="true" spellcheck="false" title="انقر هنا لتعديل العنوان مباشرة" class="subj text-center text-sm sm:text-base font-extrabold underline underline-offset-4 mb-5 px-2 py-0.5 rounded-lg outline-none hover:bg-amber-50/70 focus:bg-amber-50 focus:ring-2 focus:ring-amber-300 cursor-text">م/ أمر إداري</div>
 
                   <!-- Greeting -->
                   <div id="so-pv-greet" class="greet text-xs sm:text-sm font-bold mb-3 text-right">تحية طيبة:</div>
 
                   <!-- Body text (balanced official justification) -->
-                  <p id="so-pv-body" class="body-txt text-xs sm:text-sm font-semibold leading-8 whitespace-pre-line px-2" style="text-align:justify;text-align-last:center;"></p>
+                  <p id="so-pv-body" class="body-txt text-xs sm:text-sm font-semibold leading-8 whitespace-pre-line px-4" style="text-align:justify;text-align-last:center;"></p>
 
                   <!-- Closing -->
                   <div id="so-pv-closing" class="closing text-center text-xs sm:text-sm font-extrabold mt-8">هذا ولكم الامر مع التقدير</div>
@@ -6986,7 +6988,10 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const recWrap = document.getElementById('so-pv-recipient-wrap');
         document.getElementById('so-pv-recipient').textContent = recVal;
         if (recWrap) recWrap.classList.toggle('hidden', !recVal);
-        document.getElementById('so-pv-subj').textContent = subjVal.startsWith('م/') ? subjVal : 'م/ ' + subjVal;
+        const pvSubjEl = document.getElementById('so-pv-subj');
+        if (pvSubjEl && document.activeElement !== pvSubjEl) {
+          pvSubjEl.textContent = subjVal.startsWith('م/') ? subjVal : 'م/ ' + subjVal;
+        }
         const useKashida = document.getElementById('so-kashida') ? document.getElementById('so-kashida').checked : true;
         const pvBodyEl = document.getElementById('so-pv-body');
         pvBodyEl.style.textJustify = useKashida ? 'kashida' : 'auto';
@@ -7046,6 +7051,16 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           el.addEventListener('change', renderPreviewOnly);
         }
       });
+      const pvSubjInput = document.getElementById('so-pv-subj');
+      if (pvSubjInput) {
+        pvSubjInput.addEventListener('input', () => {
+          const clean = pvSubjInput.textContent.replace(/^م\s*\/\s*/, '').trim();
+          const subjField = document.getElementById('so-subject-edit');
+          if (subjField) subjField.value = clean;
+          setManualFlag(true);
+        });
+      }
+
       document.getElementById('so-reset-tpl-btn').addEventListener('click', () => {
         updateFromTemplate(true);
         showToast('تمت إعادة توليد النص من القالب');
