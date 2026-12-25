@@ -1,7 +1,9 @@
-const CACHE_NAME = 'hajjaj-edu-v7-22';
+const CACHE_NAME = 'hajjaj-edu-v8-0';
 const APP_SHELL = [
   './',
   './index.html',
+  './css/app.css?v=8.0',
+  './js/app.js?v=8.0',
   './manifest.json',
   './favicon.png',
   './icon-192.png',
@@ -56,6 +58,19 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       }).catch(() => cached);
+    })
+  );
+});
+
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+      for (const client of list) {
+        if ('focus' in client) return client.focus();
+      }
+      if (clients.openWindow) return clients.openWindow('./');
     })
   );
 });
