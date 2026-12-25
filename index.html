@@ -1265,7 +1265,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'portals', label: 'التعميمات والتواصل', icon: 'messages-square' }
         ];
       }
-      const unack = state.letters.filter(l => l.direction === 'outgoing' && l.toEntityId === currentUser.entityId && !l.schoolAcknowledged).length;
+      const unack = state.letters.filter(l => l.direction === 'outgoing' && (l.toEntityId === currentUser.entityId || l.toEntityId === 'ALL' || (currentUser.name && l.toName === currentUser.name)) && !l.schoolAcknowledged).length;
       const returned = state.letters.filter(l => l.direction === 'incoming' && l.fromEntityId === currentUser.entityId && l.status === 'returned').length;
       return [
         { id: 'school_inbox', label: 'وارد وصادر المدرسة', icon: 'mail-open', badge: unack + returned },
@@ -2508,33 +2508,10 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
     }
 
     function renderSchoolInbox(container) {
-      const list = state.letters.filter(l => l.direction === 'outgoing' && l.toEntityId === currentUser.entityId);
+      const list = state.letters.filter(l => l.direction === 'outgoing' && (l.toEntityId === currentUser.entityId || l.toEntityId === 'ALL' || (currentUser.name && l.toName === currentUser.name)));
       const mySent = state.letters.filter(l => l.direction === 'incoming' && l.fromEntityId === currentUser.entityId);
       const returnedCount = mySent.filter(l => l.status === 'returned').length;
       container.innerHTML = `
-        ${pendingList.length ? `
-          <div class="glass-card rounded-2xl p-5 border-r-4 border-r-amber-500 bg-amber-50/40 space-y-3">
-            <h3 class="text-sm font-extrabold text-amber-900 flex items-center gap-2">
-              <i data-lucide="user-check" class="w-4 h-4 text-amber-600"></i>
-              <span>طلبات إنشاء حسابات جديدة بانتظار موافقتك (${pendingList.length})</span>
-            </h3>
-            <div class="space-y-2">
-              ${pendingList.map(u => `
-                <div class="p-3.5 rounded-xl bg-white border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                  <div>
-                    <p class="font-extrabold text-slate-900">${escapeHtml(u.name)} <span class="font-mono text-teal-700">(${escapeHtml(u.username)})</span></p>
-                    <p class="text-slate-600 mt-0.5">${escapeHtml(roleText(u.role))} — ${escapeHtml(u.jobTitle || '')} • ${escapeHtml(u.workplace || '')} • ${escapeHtml(u.phone || '')}</p>
-                  </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" onclick="approvePendingUser('${u.id}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">اعتماد وتفعيل</button>
-                    <button type="button" onclick="rejectPendingUser('${u.id}')" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">رفض</button>
-                  </div>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-        ` : ''}
-
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="glass-card rounded-2xl p-5 flex items-center justify-between">
             <div>
@@ -2571,7 +2548,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                     ${statusBadge(l)}
                   </div>
                   <h4 class="text-sm font-extrabold text-slate-900">${escapeHtml(l.subject)}</h4>
-                  <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(l.bookDate)} • ${escapeHtml(l.attachmentName)}</p>
+                  <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(l.bookDate)} • ${escapeHtml(l.attachmentName || 'بدون مرفق')}</p>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
                   ${!l.schoolAcknowledged ? `

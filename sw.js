@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hajjaj-edu-v7-11';
+const CACHE_NAME = 'hajjaj-edu-v7-12';
 const APP_SHELL = [
   './',
   './index.html',
