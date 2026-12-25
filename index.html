@@ -670,7 +670,10 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           </div>
           <div class="flex justify-end gap-2">
             <a href="${src}" download="${escapeHtml(name)}" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">تحميل الصورة</a>
-            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold">إغلاق</button>
+            ${(currentUser && currentUser.role === 'school' && l.direction === 'outgoing') ? `
+            <button type="button" onclick="startReplyToLetter('${l.id}')" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">رد رسمي على الكتاب</button>
+          ` : ''}
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold">إغلاق</button>
           </div>
         </div>
       `);
@@ -725,6 +728,50 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       }
     }
 
+    function compressImageFileForUpload(file, maxDim = 1400, quality = 0.72) {
+      return new Promise(resolve => {
+        if (!file || !(file.type || '').startsWith('image/')) { resolve(file); return; }
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          let { width, height } = img;
+          if (width <= maxDim && height <= maxDim && file.size < 350 * 1024) {
+            resolve(file);
+            return;
+          }
+          if (width > height && width > maxDim) {
+            height = Math.round(height * (maxDim / width));
+            width = maxDim;
+          } else if (height > maxDim) {
+            width = Math.round(width * (maxDim / height));
+            height = maxDim;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          canvas.toBlob(blob => {
+            if (!blob || blob.size >= file.size) { resolve(file); return; }
+            const newName = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+            resolve(new File([blob], newName, { type: 'image/jpeg' }));
+          }, 'image/jpeg', quality);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+        img.src = url;
+      });
+    }
+
+    function resolveSchoolEntityByName(rawText) {
+      const q = String(rawText || '').trim().replace(/^إلى\s*\/\/?\s*/i, '').trim().toLowerCase();
+      if (!q) return null;
+      const schools = (state.schools || []).filter(s => s.active !== false);
+      return schools.find(s => String(s.name || '').trim().toLowerCase() === q)
+        || schools.find(s => q.includes(String(s.name || '').trim().toLowerCase()) && String(s.name || '').trim().length >= 4)
+        || null;
+    }
+
     function readFilesAsAttachments(fileList, targetArray, onDone) {
       const files = Array.from(fileList || []);
       if (!files.length) return;
@@ -737,6 +784,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           finishOne();
           return;
         }
+        file = await compressImageFileForUpload(file);
         const attId = 'ATT-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
         // Try real cloud upload to Supabase Storage first
         const cloudUrl = await uploadFileToSupabaseStorage(file);
@@ -2512,6 +2560,16 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       const mySent = state.letters.filter(l => l.direction === 'incoming' && l.fromEntityId === currentUser.entityId);
       const returnedCount = mySent.filter(l => l.status === 'returned').length;
       container.innerHTML = `
+        ${list.filter(l => !l.schoolAcknowledged).length > 0 ? `
+          <div class="glass-card rounded-2xl p-4 border-r-4 border-r-amber-500 bg-amber-50/70 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 text-amber-900">
+              <i data-lucide="bell-ring" class="w-5 h-5 text-amber-600 shrink-0"></i>
+              <div class="text-xs sm:text-sm font-extrabold">لديكم (${list.filter(l => !l.schoolAcknowledged).length}) كتاب وارد جديد بانتظار تأكيد الاستلام!</div>
+            </div>
+            <button type="button" onclick="document.getElementById('school-incoming-list')?.scrollIntoView({behavior:'smooth'})" class="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">مراجعة واستلام الآن</button>
+          </div>
+        ` : ''}
+
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="glass-card rounded-2xl p-5 flex items-center justify-between">
             <div>
@@ -2537,7 +2595,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         </div>
 
         <div class="glass-card rounded-2xl p-5">
-          <h3 class="text-base font-extrabold text-slate-900 mb-4">الكتب الرسمية الواردة من إدارة القسم</h3>
+          <h3 id="school-incoming-list" class="text-base font-extrabold text-slate-900 mb-4">الكتب الرسمية الواردة من إدارة القسم</h3>
           <div class="space-y-3">
             ${list.length === 0 ? '<p class="text-sm text-slate-400 text-center py-6">لا توجد كتب واردة حالياً.</p>' : list.map(l => `
               <div class="p-4 rounded-xl border ${l.schoolAcknowledged ? 'border-slate-200 bg-white' : 'border-sky-300 bg-sky-50/40'} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2556,6 +2614,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                       <i data-lucide="check-check" class="w-3.5 h-3.5"></i><span>تأكيد الاستلام</span>
                     </button>
                   ` : ''}
+                  <button onclick="startReplyToLetter('${l.id}')" class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">رد رسمي</button>
                   <button onclick="openLetterDetail('${l.id}')" class="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold">فتح الكتاب</button>
                 </div>
               </div>
@@ -2587,6 +2646,24 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           </div>
         </div>
       `;
+    }
+
+    window.__pendingReplyToLetter = null;
+    function startReplyToLetter(letterId) {
+      const l = (state.letters || []).find(x => x.id === letterId);
+      if (!l) return;
+      window.__pendingReplyToLetter = { id: l.id, bookNo: l.bookNo, bookDate: l.bookDate, subject: l.subject };
+      closeModal();
+      activeTab = 'school_upload';
+      renderSidebar();
+      renderCurrentTab();
+      setTimeout(() => {
+        const subj = document.getElementById('up-subject');
+        const body = document.getElementById('up-body');
+        if (subj && !subj.value) subj.value = `رد على كتابكم المرقم ${l.bookNo} (${l.subject})`;
+        if (body && !body.value) body.value = `إشارة إلى كتابكم المرقم (${l.bookNo}) في ${l.bookDate}، نود إعلامكم بالتالي:\n`;
+        showToast(`تم ربط الرد بالكتاب المرقم ${l.bookNo}`);
+      }, 60);
     }
 
     function renderSchoolUpload(container) {
@@ -2680,6 +2757,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const newLetter = {
           id: 'LTR-' + Date.now(),
           direction: 'incoming',
+          replyToLetterId: window.__pendingReplyToLetter ? window.__pendingReplyToLetter.id : '',
+          replyToBookNo: window.__pendingReplyToLetter ? window.__pendingReplyToLetter.bookNo : '',
           bookNo: document.getElementById('up-bookno').value.trim(),
           bookDate: document.getElementById('up-bookdate').value,
           dueDate,
@@ -3626,6 +3705,23 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           </div>
         ` : ''}
 
+        ${l.direction === 'outgoing' ? (() => {
+          const sameBook = (state.letters || []).filter(x => x.direction === 'outgoing' && x.bookNo === l.bookNo);
+          const replies = (state.letters || []).filter(x => x.direction === 'incoming' && (x.replyToLetterId === l.id || x.replyToBookNo === l.bookNo || String(x.subject || '').includes(l.bookNo)));
+          const waText = encodeURIComponent(`تحية طيبة من قسم تربية الحجاج، نود التذكير بالاطلاع وتأكيد استلام الكتاب الصادر رقم (${l.bookNo}) بتاريخ ${l.bookDate} — الموضوع: ${l.subject}`);
+          return `
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs no-print">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="font-extrabold text-[#0f2942]">متابعة الاستلام والردود المرتبطة</p>
+                <a href="https://wa.me/?text=${waText}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">تذكير عبر واتساب</a>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                ${sameBook.map(b => `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${b.schoolAcknowledged ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${escapeHtml(b.toName)}: ${b.schoolAcknowledged ? 'تم الاستلام ✓' : 'بانتظار الاستلام'}</span>`).join('')}
+              </div>
+              ${replies.length > 0 ? `<div class="pt-1 border-t border-slate-200 space-y-1"><p class="text-[11px] font-bold text-teal-800">الردود الواردة (${replies.length}):</p>${replies.map(r => `<button type="button" onclick="openLetterDetail('${r.id}')" class="block text-right text-[11px] text-sky-700 hover:underline font-bold">• كتاب ${escapeHtml(r.bookNo)} من ${escapeHtml(r.fromName)} — ${escapeHtml(r.subject)}</button>`).join('')}</div>` : `<p class="text-[11px] text-slate-400">لا توجد ردود واردة مرتبطة بهذا الكتاب بعد.</p>`}
+            </div>`;
+        })() : ''}
+
         <div class="flex flex-wrap justify-end gap-2 mt-4 no-print">
           ${(currentUser && (currentUser.role === 'manager' || hasPerm('canIssueLetters'))) ? `
             <button type="button" onclick="openEditLetterModal('${l.id}')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5">
@@ -3646,7 +3742,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold">إغلاق</button>
         </div>
       `);
-      renderQR('letter-qr-box', `${state.settings.departmentName} | كتاب: ${l.bookNo} | التاريخ: ${l.bookDate} | من: ${l.fromName} | إلى: ${l.toName} | الحالة: ${l.status}`);
+      renderQR('letter-qr-box', ensureLetterVerifyCode(l), 74);
     }
 
 
@@ -3734,8 +3830,15 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               <label class="block text-xs font-bold text-slate-700 mb-1">توجيه الكتاب إلى:</label>
               <select id="out-target" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
                 <option value="ALL">تعميم إلى جميع المدارس النشطة</option>
+                <option value="STAGE_ابتدائية">كل المدارس الابتدائية فقط</option>
+                <option value="STAGE_متوسطة">كل المدارس المتوسطة فقط</option>
+                <option value="STAGE_ثانوية">كل المدارس الثانوية فقط</option>
+                <option value="MULTI">اختيار عدة مدارس محددة...</option>
                 ${state.schools.filter(s => s.active !== false).map(s => `<option value="${s.id}" ${s.id === preselectedSchoolId ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.username)})</option>`).join('')}
               </select>
+              <div id="out-multi-wrap" class="hidden mt-2 max-h-36 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2 space-y-1 text-xs">
+                ${state.schools.filter(s => s.active !== false).map(s => `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" class="out-multi-chk rounded" value="${s.id}"><span>${escapeHtml(s.name)}</span></label>`).join('')}
+              </div>
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">الأولوية</label>
@@ -3777,11 +3880,20 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         });
       });
 
+      document.getElementById('out-target').addEventListener('change', ev => {
+        document.getElementById('out-multi-wrap')?.classList.toggle('hidden', ev.target.value !== 'MULTI');
+      });
       document.getElementById('issue-letter-form').addEventListener('submit', e => {
         e.preventDefault();
         const target = document.getElementById('out-target').value;
         const activeSchools = state.schools.filter(s => s.active !== false);
-        const targets = target === 'ALL' ? activeSchools : activeSchools.filter(s => s.id === target);
+        let targets = [];
+        if (target === 'ALL') targets = activeSchools;
+        else if (target.startsWith('STAGE_')) targets = activeSchools.filter(s => s.stage === target.replace('STAGE_', ''));
+        else if (target === 'MULTI') {
+          const picked = Array.from(document.querySelectorAll('.out-multi-chk:checked')).map(c => c.value);
+          targets = activeSchools.filter(s => picked.includes(s.id));
+        } else targets = activeSchools.filter(s => s.id === target);
         if (targets.length === 0) {
           showToast('لا توجد مدارس نشطة مستهدفة', 'warning');
           return;
@@ -3795,6 +3907,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         targets.forEach(s => {
           state.letters.unshift({
             id: 'LTR-OUT-' + Date.now() + '-' + s.id,
+            verifyCode: `HJ-${String(bookDate || todayDateStr()).slice(0,4)}-${String(bookNo).replace(/\s+/g,'')}-${Math.random().toString(16).slice(2,6).toUpperCase()}`,
             direction: 'outgoing',
             bookNo,
             bookDate,
@@ -5773,18 +5886,57 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 // =========================================================================
     // V5: QR Verification + Password Hardening + Bulk CSV Import + PWA SW
     // =========================================================================
+    function ensureLetterVerifyCode(l) {
+      if (!l) return '';
+      if (!l.verifyCode) {
+        const yr = String((l.bookDate || todayDateStr()).slice(0, 4) || '2026');
+        const no = String(l.bookNo || '0').replace(/\s+/g, '');
+        const hash = computeQrIntegrityHash(l).slice(0, 4);
+        l.verifyCode = `HJ-${yr}-${no}-${hash}`;
+      }
+      return l.verifyCode;
+    }
+
+    function computeQrIntegrityHash(l) {
+      const raw = `${l.bookNo || ''}|${l.bookDate || ''}|${l.fromName || ''}|${l.toName || ''}|${l.subject || ''}`;
+      let h = 2166136261;
+      for (let i = 0; i < raw.length; i++) {
+        h ^= raw.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(16).toUpperCase().padStart(8, '0');
+    }
+
+    function extractQrLookupCode(rawText) {
+      const s = String(rawText || '').trim();
+      if (!s) return '';
+      // If full URL with ?verify=...
+      const mUrl = s.match(/[?&]verify=([^&#]+)/i);
+      if (mUrl) {
+        try { return extractQrLookupCode(decodeURIComponent(mUrl[1])); } catch (e) {}
+      }
+      // If legacy descriptive string containing "كتاب: XXXX"
+      const mBook = s.match(/كتاب\s*:\s*([^|\s]+)/);
+      if (mBook) return mBook[1].trim();
+      // If HJ-YYYY-NO-HASH
+      const mHj = s.match(/(HJ-\d{4}-[^|\s]+)/i);
+      if (mHj) return mHj[1].trim();
+      return s;
+    }
+
     function buildQrVerifyUrl(rawText) {
       const s = String(rawText || '').trim();
       if (!s || /^https?:\/\//i.test(s)) return s;
+      const cleanCode = extractQrLookupCode(s);
       try {
         const base = window.location.origin + window.location.pathname;
-        return `${base}?verify=${encodeURIComponent(s)}`;
+        return `${base}?verify=${encodeURIComponent(cleanCode)}`;
       } catch (e) {
-        return s;
+        return cleanCode;
       }
     }
 
-    function renderQR(containerId, text) {
+    function renderQR(containerId, text, size = 68) {
       const el = document.getElementById(containerId);
       if (!el) return;
       el.innerHTML = '';
@@ -5793,11 +5945,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         try {
           new QRCode(el, {
             text: qrPayload,
-            width: 60,
-            height: 60,
+            width: size,
+            height: size,
             colorDark: '#0f2942',
             colorLight: '#ffffff',
-            correctLevel: QRCode.CorrectLevel.M
+            correctLevel: QRCode.CorrectLevel.H
           });
           return;
         } catch (e) {}
@@ -6060,6 +6212,155 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       } catch (e) {
         return '';
       }
+    }
+
+    function exitQrVerifyView() {
+      window.__activeQrVerifyCode = '';
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('verify');
+        window.history.replaceState({}, '', url.pathname + url.search);
+      } catch (e) {}
+      const qv = document.getElementById('qr-verify-view');
+      const lv = document.getElementById('login-view');
+      const av = document.getElementById('app-view');
+      if (qv) qv.classList.add('hidden');
+      if (currentUser) {
+        if (av) av.classList.remove('hidden');
+        if (typeof renderCurrentTab === 'function') renderCurrentTab();
+      } else {
+        if (lv) lv.classList.remove('hidden');
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    window.__qrAutoSyncedOnce = false;
+    function findLetterByQrCode(code) {
+      const clean = extractQrLookupCode(code);
+      const norm = String(clean || '').trim().toLowerCase();
+      if (!norm) return null;
+      const letters = state.letters || [];
+      return letters.find(l =>
+        String(l.verifyCode || '').trim().toLowerCase() === norm ||
+        String(l.bookNo || '').trim().toLowerCase() === norm ||
+        String(l.id || '').trim().toLowerCase() === norm
+      ) || letters.find(l =>
+        norm.startsWith('hj-') && String(l.bookNo || '') && norm.includes(`-${String(l.bookNo).trim().toLowerCase()}-`)
+      ) || null;
+    }
+
+    function copyVerifyLink(verifyCode) {
+      const url = buildQrVerifyUrl(verifyCode);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => showToast('تم نسخ رابط التحقق الرسمي'));
+      } else {
+        prompt('انسخ رابط التحقق:', url);
+      }
+    }
+
+    function renderQrVerifyView(code) {
+      const qv = document.getElementById('qr-verify-view');
+      const lv = document.getElementById('login-view');
+      const av = document.getElementById('app-view');
+      if (!qv) return;
+      if (lv) lv.classList.add('hidden');
+      if (av) av.classList.add('hidden');
+      qv.classList.remove('hidden');
+
+      const letter = findLetterByQrCode(code);
+
+      if (!letter && !window.__qrAutoSyncedOnce && typeof pullStateFromCloud === 'function') {
+        window.__qrAutoSyncedOnce = true;
+        qv.innerHTML = `
+          <div class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-[#0f2942] via-[#133658] to-[#0b1f33]">
+            <div class="glass-card rounded-3xl max-w-md w-full p-8 text-center space-y-3">
+              <div class="w-12 h-12 mx-auto rounded-full border-4 border-teal-500 border-t-transparent animate-spin"></div>
+              <h1 class="text-lg font-extrabold text-slate-900">جاري التحقق من السجل السحابي...</h1>
+              <p class="text-xs text-slate-500">يتم الآن مطابقة الرمز المرجعي مع قاعدة بيانات قسم تربية الحجاج</p>
+            </div>
+          </div>`;
+        Promise.resolve(pullStateFromCloud()).finally(() => renderQrVerifyView(code));
+        return;
+      }
+
+      if (!letter) {
+        qv.innerHTML = `
+          <div class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-[#0f2942] via-[#133658] to-[#0b1f33]">
+            <div class="glass-card rounded-3xl max-w-lg w-full p-8 text-center space-y-4">
+              <div class="w-16 h-16 mx-auto rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                <i data-lucide="shield-alert" class="w-8 h-8"></i>
+              </div>
+              <h1 class="text-xl font-extrabold text-slate-900">تعذر العثور على الكتاب</h1>
+              <p class="text-sm text-slate-600">الرقم المرجعي <span class="font-mono font-bold">${escapeHtml(extractQrLookupCode(code))}</span> غير مطابق لأي كتاب رسمي مسجل في النظام أو لم تكتمل المزامنة بعد.</p>
+              <button type="button" onclick="window.__qrAutoSyncedOnce=false; renderQrVerifyView('${escapeHtml(code)}')" class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">إعادة التحقق من السحابة</button>
+              <button type="button" onclick="exitQrVerifyView()" class="block w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">العودة إلى بوابة الدخول</button>
+            </div>
+          </div>`;
+      } else {
+        const dirLabel = letter.direction === 'outgoing' ? 'صادر رسمي' : 'وارد رسمي';
+        const vCode = ensureLetterVerifyCode(letter);
+        const integrity = computeQrIntegrityHash(letter);
+        qv.innerHTML = `
+          <div class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-[#0f2942] via-[#133658] to-[#0b1f33]">
+            <div class="bg-white rounded-3xl shadow-2xl max-w-2xl w-full p-6 sm:p-9 space-y-5 border-t-8 border-emerald-600">
+              <div class="flex items-center justify-between gap-3 border-b-2 border-slate-200 pb-4">
+                <img src="./saladin_emblem.png" alt="" class="w-12 h-12 object-contain shrink-0" />
+                <div class="text-center">
+                  <p class="text-[11px] font-bold text-slate-500">جمهورية العراق — وزارة التربية</p>
+                  <p class="text-xs font-extrabold text-[#0f2942]">المديرية العامة لتربية صلاح الدين / قسم تربية الحجاج</p>
+                  <h1 class="text-base sm:text-lg font-extrabold text-emerald-700 mt-1 flex items-center justify-center gap-1.5">
+                    <i data-lucide="badge-check" class="w-5 h-5"></i>
+                    <span>شهادة تحقق إلكتروني — وثيقة أصلية ومطابقة</span>
+                  </h1>
+                </div>
+                <img src="./iraq_eagle.png" alt="" class="w-10 h-14 object-contain shrink-0" />
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div class="text-slate-500 mb-0.5">رقم الكتاب</div>
+                  <div class="font-mono font-extrabold text-slate-900">${escapeHtml(letter.bookNo || '-')}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div class="text-slate-500 mb-0.5">تاريخ الكتاب</div>
+                  <div class="font-bold text-slate-900" dir="ltr">${escapeHtml(formatSlashDate(letter.bookDate || '-'))}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div class="text-slate-500 mb-0.5">نوع المراسلة</div>
+                  <div class="font-bold text-slate-900">${dirLabel}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div class="text-slate-500 mb-0.5">الحالة</div>
+                  <div>${statusBadge(letter)}</div>
+                </div>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-2 text-sm">
+                <div><span class="text-slate-500 text-xs">الموضوع:</span> <strong class="text-slate-900">${escapeHtml(letter.subject || '-')}</strong></div>
+                <div class="text-xs text-slate-700">الجهة المرسلة: <strong>${escapeHtml(letter.fromName || '-')}</strong></div>
+                <div class="text-xs text-slate-700">الجهة المستلمة: <strong>${escapeHtml(letter.toName || '-')}</strong></div>
+                ${letter.endorsement ? `<div class="text-xs text-emerald-800 font-bold">التصديق: ${escapeHtml(letter.endorsement)}</div>` : ''}
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-900 text-white text-[11px]">
+                <div class="space-y-0.5">
+                  <div>رمز التوثيق: <span class="font-mono font-bold text-emerald-300">${escapeHtml(vCode)}</span></div>
+                  <div>بصمة النزاهة: <span class="font-mono font-bold text-amber-300">#${integrity}</span> • وقت التحقق: <span dir="ltr">${escapeHtml(nowStr())}</span></div>
+                </div>
+                <div id="qr-cert-mini" class="bg-white p-1.5 rounded-lg shrink-0"></div>
+              </div>
+
+              <p class="text-[11px] text-slate-500 text-center">تم التحقق آلياً من سجل قسم تربية الحجاج. لا يعرض هذا الإشعار أي مرفقات داخلية أو ملاحظات سرية.</p>
+              <div class="flex flex-wrap gap-2 no-print">
+                <button type="button" onclick="window.print()" class="flex-1 py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold">طباعة الشهادة</button>
+                <button type="button" onclick="copyVerifyLink('${escapeHtml(vCode)}')" class="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">نسخ رابط التحقق</button>
+                <button type="button" onclick="exitQrVerifyView()" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">العودة للبوابة</button>
+              </div>
+            </div>
+          </div>`;
+        setTimeout(() => renderQR('qr-cert-mini', vCode, 54), 50);
+      }
+      if (window.lucide) lucide.createIcons();
     }
 
     function exitQrVerifyView() {
@@ -7269,8 +7570,13 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           body: finalBody,
           fromEntityId: currentUser.entityId || 'dept',
           fromName: defaultDept,
-          toEntityId: 'external',
+          toEntityId: (() => {
+            const matched = resolveSchoolEntityByName(officialMeta.recipient) || resolveSchoolEntityByName(place);
+            return matched ? matched.id : 'external';
+          })(),
           toName: officialMeta.recipient || place || 'الجهة المعنية',
+          verifyCode: `HJ-${String(d.date || todayDateStr()).slice(0,4)}-${String(bookNo).replace(/\s+/g,'')}-${Math.random().toString(16).slice(2,6).toUpperCase()}`,
+          schoolAcknowledged: false,
           priority: 'normal',
           status: 'original_received',
           endorsement: wantSeal ? 'موقّع ومختوم إلكترونياً' : '',
