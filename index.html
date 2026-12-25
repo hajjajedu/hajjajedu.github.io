@@ -1362,6 +1362,141 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       if (window.lucide) lucide.createIcons();
     }
 
+    // === V7.22: إظهار وإخفاء النوافذ للشُعب والوحدات ===
+    const DIVISION_WINDOW_DEFS = [
+      { id: 'dashboard', label: 'ملخص الشعبة / الوحدة', shortLabel: 'الملخص', icon: 'layout-dashboard', defaultOn: true },
+      { id: 'incoming', label: 'بوابة الوارد والتهميش / الكتب المحالة', shortLabel: 'الوارد', icon: 'inbox', defaultOn: true },
+      { id: 'outgoing', label: 'سجل الصادر وتصدير الكتب', shortLabel: 'الصادر', icon: 'send', defaultOn: true },
+      { id: 'tracker', label: 'وين وصل كتابي؟', shortLabel: 'التتبع', icon: 'git-commit-horizontal', defaultOn: true },
+      { id: 'requests', label: 'نماذج الطلبات الجاهزة', shortLabel: 'الطلبات', icon: 'file-signature', defaultOn: false },
+      { id: 'forms_library', label: 'مركز الاستمارات والضوابط', shortLabel: 'الاستمارات', icon: 'folder-open', defaultOn: true },
+      { id: 'admin_calendar', label: 'التقويم الإداري', shortLabel: 'التقويم', icon: 'calendar-days', defaultOn: true },
+      { id: 'v7_templates', label: 'الأمر الإداري الذكي', shortLabel: 'الأمر الذكي', icon: 'wand-2', defaultOn: false },
+      { id: 'v7_map', label: 'خريطة حالة المدارس', shortLabel: 'الخريطة', icon: 'map-pinned', defaultOn: false },
+      { id: 'v7_visits', label: 'دفتر زيارات المشرفين', shortLabel: 'الزيارات', icon: 'clipboard-check', defaultOn: false },
+      { id: 'portals', label: 'بوابات التواصل والتعميمات', shortLabel: 'التواصل', icon: 'messages-square', defaultOn: true },
+      { id: 'divisions', label: 'بوابة الوحدات والشُعب واليوزرات', shortLabel: 'الوحدات', icon: 'building-2', defaultOn: false },
+      { id: 'schools', label: 'بوابة المدارس واليوزرات', shortLabel: 'المدارس', icon: 'school', defaultOn: false },
+      { id: 'staff_accounts', label: 'المعلمين والمدرسين والموظفين', shortLabel: 'الموظفين', icon: 'users', defaultOn: false },
+      { id: 'audit', label: 'سجل الرقابة وتقييم الأداء', shortLabel: 'الرقابة', icon: 'history', defaultOn: false }
+    ];
+
+    function getDefaultTabVisibleForDivision(tabId, entityId) {
+      if (state.settings && state.settings.divisionGlobalTabs && typeof state.settings.divisionGlobalTabs[tabId] === 'boolean') {
+        return state.settings.divisionGlobalTabs[tabId];
+      }
+      if (tabId === 'v7_map') {
+        const div = (state.divisions || []).find(d => d.id === entityId);
+        if (div && /الابنية|الأبنية|ابنية|أبنية/.test(String(div.name || ''))) return true;
+        if (!entityId && typeof isBuildingsUnitUser === 'function' && isBuildingsUnitUser()) return true;
+        return false;
+      }
+      if (tabId === 'audit') {
+        const div = (state.divisions || []).find(d => d.id === entityId);
+        if (div && /التدقيق|تدقيق/.test(String(div.name || ''))) return true;
+        if (!entityId && typeof canResetAuditLog === 'function' && canResetAuditLog()) return true;
+        return false;
+      }
+      const def = DIVISION_WINDOW_DEFS.find(w => w.id === tabId);
+      return def ? Boolean(def.defaultOn) : false;
+    }
+
+    function isTabVisibleForDivision(tabId, entityId) {
+      const div = entityId ? (state.divisions || []).find(d => d.id === entityId) : null;
+      if (div && div.tabVisibility && typeof div.tabVisibility[tabId] === 'boolean') {
+        return div.tabVisibility[tabId];
+      }
+      return getDefaultTabVisibleForDivision(tabId, entityId);
+    }
+
+    function toggleDivisionGlobalTab(tabId, checked) {
+      if (!state.settings.divisionGlobalTabs) state.settings.divisionGlobalTabs = {};
+      state.settings.divisionGlobalTabs[tabId] = Boolean(checked);
+      const def = DIVISION_WINDOW_DEFS.find(w => w.id === tabId);
+      const label = def ? def.label : tabId;
+      addAudit('تحديث نوافذ الشُعب والوحدات', `${checked ? 'إظهار' : 'إطفاء'} نافذة «${label}» افتراضياً لجميع الشُعب والوحدات`);
+      saveState();
+      showToast(`تم ${checked ? 'إظهار' : 'إطفاء'} نافذة ${label} افتراضياً`, 'info');
+      renderPermissionsView(document.getElementById('main-content'));
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function toggleDivisionTab(divId, tabId, checked, refreshView = false) {
+      const div = (state.divisions || []).find(d => d.id === divId);
+      if (!div) return;
+      if (!div.tabVisibility) div.tabVisibility = {};
+      div.tabVisibility[tabId] = Boolean(checked);
+      const def = DIVISION_WINDOW_DEFS.find(w => w.id === tabId);
+      const label = def ? def.label : tabId;
+      addAudit('تخصيص نوافذ وحدة/شعبة', `${checked ? 'إظهار' : 'إطفاء'} نافذة «${label}» لـ ${div.name}`);
+      saveState();
+      showToast(`${checked ? 'إظهار' : 'إطفاء'} «${def ? def.shortLabel : tabId}» لـ ${div.name}`, 'info');
+      if (refreshView) renderCurrentTab();
+    }
+
+    function setDivisionTabsPreset(divId, mode) {
+      const div = (state.divisions || []).find(d => d.id === divId);
+      if (!div) return;
+      if (mode === 'default') {
+        delete div.tabVisibility;
+        addAudit('إعادة تعيين نوافذ وحدة/شعبة', `إرجاع نوافذ ${div.name} إلى الوضع الافتراضي`);
+        showToast(`تم إرجاع نوافذ ${div.name} للافتراضي`);
+      } else {
+        const val = mode === 'all';
+        div.tabVisibility = {};
+        DIVISION_WINDOW_DEFS.forEach(w => { div.tabVisibility[w.id] = val; });
+        addAudit('تخصيص نوافذ وحدة/شعبة', `${val ? 'إظهار جميع النوافذ' : 'إطفاء جميع النوافذ'} لـ ${div.name}`);
+        showToast(val ? `تم إظهار جميع النوافذ لـ ${div.name}` : `تم إطفاء جميع النوافذ لـ ${div.name}`);
+      }
+      saveState();
+      openDivisionTabsModal(divId);
+      if (activeTab === 'divisions') renderDivisionsCards();
+    }
+
+    function openDivisionTabsModal(divId) {
+      const div = (state.divisions || []).find(d => d.id === divId);
+      if (!div) return;
+      const hasCustom = div.tabVisibility && Object.keys(div.tabVisibility).length > 0;
+      const rowsHtml = DIVISION_WINDOW_DEFS.map(w => {
+        const isOn = isTabVisibleForDivision(w.id, divId);
+        const isOverridden = div.tabVisibility && typeof div.tabVisibility[w.id] === 'boolean';
+        return `
+          <label class="flex items-center justify-between gap-3 p-2.5 rounded-xl border ${isOn ? 'border-teal-200 bg-teal-50/40' : 'border-slate-200 bg-slate-50/60'} cursor-pointer hover:border-teal-400 transition">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-8 h-8 rounded-lg ${isOn ? 'bg-teal-100 text-teal-700' : 'bg-slate-200 text-slate-500'} flex items-center justify-center shrink-0">
+                <i data-lucide="${w.icon}" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(w.label)}</div>
+                <div class="text-[10px] ${isOverridden ? 'text-amber-700 font-bold' : 'text-slate-400'}">${isOverridden ? 'مخصص لهذه الجهة' : 'وفق الإعداد الافتراضي'}</div>
+              </div>
+            </div>
+            <input type="checkbox" ${isOn ? 'checked' : ''} onchange="toggleDivisionTab('${divId}', '${w.id}', this.checked, false); openDivisionTabsModal('${divId}');"
+              class="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer shrink-0" />
+          </label>
+        `;
+      }).join('');
+
+      openModal(`نوافذ ${escapeHtml(div.name)}`, `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs">
+            <span class="text-slate-600 font-semibold">${hasCustom ? 'توجد تخصيصات خاصة لهذه الجهة' : 'تعمل حالياً بالإعدادات الافتراضية للشُعب والوحدات'}</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="setDivisionTabsPreset('${divId}', 'all')" class="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold">إظهار الكل</button>
+              <button type="button" onclick="setDivisionTabsPreset('${divId}', 'none')" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold">إطفاء الكل</button>
+              <button type="button" onclick="setDivisionTabsPreset('${divId}', 'default')" class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold">الافتراضي</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[55vh] overflow-y-auto pl-1">
+            ${rowsHtml}
+          </div>
+          <p class="text-[11px] text-slate-500">يتم الحفظ الفوري والمزامنة مع السحابة. أي نافذة يتم إطفاؤها تختفي فوراً من القائمة الجانبية لحسابات هذه الجهة. نافذتا الصلاحيات والإعدادات تبقيان محصورة بمدير القسم فقط.</p>
+          <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-xl bg-[#0f2942] text-white text-xs font-bold">تم</button>
+        </div>
+      `);
+      if (window.lucide) lucide.createIcons();
+    }
+
     function getNavItems() {
       if (!currentUser) return [];
       const pendingCount = state.letters.filter(l => l.direction === 'incoming' && l.status === 'pending_endorsement').length;
@@ -1388,17 +1523,25 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       }
       if (currentUser.role === 'division') {
         const divOpen = state.letters.filter(l => l.direction === 'incoming' && l.toEntityId === currentUser.entityId && ['endorsed_waiting_original', 'in_progress'].includes(l.status)).length;
-        return [
+        const staffPending = state.users.filter(u => u.pendingApproval).length + (state.passwordResetRequests || []).filter(r => r.status === 'pending').length;
+        const divNavCatalog = [
           { id: 'dashboard', label: 'ملخص الشعبة / الوحدة', icon: 'layout-dashboard' },
           { id: 'incoming', label: 'الكتب المحالة إلينا', icon: 'inbox', badge: divOpen },
           { id: 'outgoing', label: 'كتب صادرة للمدارس', icon: 'send' },
           { id: 'tracker', label: 'وين وصل كتابي؟', icon: 'git-commit-horizontal' },
+          { id: 'requests', label: 'نماذج الطلبات الجاهزة', icon: 'file-signature' },
           { id: 'forms_library', label: 'مركز الاستمارات والضوابط', icon: 'folder-open' },
           { id: 'admin_calendar', label: 'التقويم الإداري', icon: 'calendar-days' },
+          { id: 'v7_templates', label: 'الأمر الإداري الذكي', icon: 'wand-2' },
+          { id: 'v7_map', label: 'خريطة حالة المدارس', icon: 'map-pinned' },
+          { id: 'v7_visits', label: 'دفتر زيارات المشرفين', icon: 'clipboard-check' },
           { id: 'portals', label: 'التنسيق الداخلي والتعميمات', icon: 'messages-square' },
-          ...(isBuildingsUnitUser() ? [{ id: 'v7_map', label: 'خريطة حالة المدارس', icon: 'map-pinned' }] : []),
-          ...(canResetAuditLog() ? [{ id: 'audit', label: 'سجل الرقابة وتقييم الأداء', icon: 'history' }] : [])
+          { id: 'divisions', label: 'بوابة الوحدات والشُعب واليوزرات', icon: 'building-2' },
+          { id: 'schools', label: 'بوابة المدارس واليوزرات', icon: 'school' },
+          { id: 'staff_accounts', label: 'المعلمين والمدرسين والموظفين', icon: 'users', badge: staffPending },
+          { id: 'audit', label: 'سجل الرقابة وتقييم الأداء', icon: 'history' }
         ];
+        return divNavCatalog.filter(it => isTabVisibleForDivision(it.id, currentUser.entityId));
       }
       if (['teacher', 'instructor', 'staff'].includes(currentUser.role)) {
         return [
@@ -1559,6 +1702,22 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       const actionsEl = document.getElementById('header-actions');
       const mainEl = document.getElementById('main-content');
       actionsEl.innerHTML = '';
+
+      if (currentUser && currentUser.role === 'division' && activeTab !== 'ratibi') {
+        const allowedDivTabs = getNavItems().map(x => x.id);
+        if (!allowedDivTabs.includes(activeTab)) {
+          if (allowedDivTabs.length > 0) {
+            activeTab = allowedDivTabs[0];
+            renderSidebar();
+          } else {
+            titleEl.textContent = currentUser.name;
+            subEl.textContent = 'حالة ظهور النوافذ';
+            mainEl.innerHTML = '<div class="glass-card rounded-2xl p-10 text-center space-y-2"><div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 mx-auto flex items-center justify-center"><i data-lucide="eye-off" class="w-6 h-6"></i></div><h3 class="text-base font-extrabold text-slate-900">جميع النوافذ مطفأة مؤقتاً لهذه الجهة</h3><p class="text-xs text-slate-500">يمكن لمدير القسم إعادة تفعيل النوافذ المطلوبة من بوابة الصلاحيات أو بوابة الوحدات والشُعب.</p></div>';
+            if (window.lucide) lucide.createIcons();
+            return;
+          }
+        }
+      }
 
       if (activeTab === 'dashboard') {
         titleEl.textContent = currentUser.role === 'manager' ? 'لوحة الإشراف العام والحوكمة' : `ملخص ${currentUser.name}`;
@@ -2360,6 +2519,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                 <p class="text-[11px] text-slate-500 mt-0.5">المسؤول: <strong class="text-slate-700">${escapeHtml(u.head || 'غير محدد')}</strong> • محال: ${uAssigned}</p>
               </div>
               <div class="flex items-center gap-1 text-[10px] font-bold shrink-0">
+                <button type="button" onclick="openDivisionTabsModal('${u.id}')" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200">النوافذ</button>
                 <button type="button" onclick="openAddEntityUserModal('division', '${u.id}', '${escapeHtml(u.name)}')" class="px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800">+ يوزر (${uUsers})</button>
                 <button type="button" onclick="openEditDivisionModal('${u.id}')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700">تعديل</button>
                 <button type="button" onclick="deleteDivision('${u.id}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700">حذف</button>
@@ -2408,6 +2568,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               </div>
             </div>
             <div class="flex gap-2 pt-3 border-t border-slate-100">
+              <button onclick="openDivisionTabsModal('${d.id}')" class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold">النوافذ</button>
               <button onclick="openEditDivisionModal('${d.id}')" class="flex-1 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold">تعديل البيانات</button>
               <button onclick="deleteDivision('${d.id}')" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">حذف</button>
             </div>
@@ -2449,6 +2610,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                     </div>
                   </div>
                   <div class="flex gap-2 pt-3 border-t border-slate-100">
+                    <button onclick="openDivisionTabsModal('${d.id}')" class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold">النوافذ</button>
                     <button onclick="openEditDivisionModal('${d.id}')" class="flex-1 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold">تعديل البيانات / ربط بشعبة</button>
                     <button onclick="deleteDivision('${d.id}')" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">حذف</button>
                   </div>
@@ -3071,6 +3233,76 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               ${state.delegation.active ? `<button type="button" onclick="cancelDelegation()" class="px-2.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold">إيقاف</button>` : ''}
             </div>
           </form>
+        </div>
+
+        <div class="glass-card rounded-2xl overflow-hidden border-r-4 border-r-[#0f2942]">
+          <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <i data-lucide="layout-grid" class="w-4 h-4 text-[#0f2942]"></i>
+                <span>إطفاء وإظهار النوافذ للشُعب والوحدات</span>
+              </h3>
+              <p class="text-[11px] text-slate-500 mt-0.5">تحكم بالإعداد الافتراضي للجميع أو خصص النوافذ لكل شعبة ووحدة على حدة (يتم الحفظ فوراً)</p>
+            </div>
+          </div>
+          <div class="p-4 border-b border-slate-200 bg-white">
+            <div class="text-xs font-extrabold text-slate-700 mb-2.5">الوضع الافتراضي لجميع الشُعب والوحدات:</div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+              ${DIVISION_WINDOW_DEFS.map(w => {
+                const isDefOn = getDefaultTabVisibleForDivision(w.id, '');
+                return `
+                  <label class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border ${isDefOn ? 'border-teal-300 bg-teal-50/60 text-teal-900' : 'border-slate-200 bg-slate-50 text-slate-500'} cursor-pointer text-[11px] font-bold transition">
+                    <span class="flex items-center gap-1.5 truncate">
+                      <i data-lucide="${w.icon}" class="w-3.5 h-3.5 shrink-0"></i>
+                      <span class="truncate">${escapeHtml(w.shortLabel)}</span>
+                    </span>
+                    <input type="checkbox" ${isDefOn ? 'checked' : ''} onchange="toggleDivisionGlobalTab('${w.id}', this.checked)"
+                      class="w-3.5 h-3.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer shrink-0" />
+                  </label>
+                `;
+              }).join('')}
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th class="px-3 py-3 font-bold sticky right-0 bg-slate-50 min-w-[180px]">الشعبة / الوحدة</th>
+                  ${DIVISION_WINDOW_DEFS.map(w => `<th class="px-2 py-3 font-bold text-center whitespace-nowrap" title="${escapeHtml(w.label)}">${escapeHtml(w.shortLabel)}</th>`).join('')}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${(() => {
+                  const allDivs = state.divisions || [];
+                  if (allDivs.length === 0) return '<tr><td colspan="16" class="text-center py-6 text-slate-400">لا توجد شُعب أو وحدات مضافة بعد.</td></tr>';
+                  const mainDivs = allDivs.filter(d => getDivKind(d) === 'شعبة' && !d.parentDivisionId);
+                  const ordered = [];
+                  mainDivs.forEach(d => {
+                    ordered.push({ div: d, level: 'main' });
+                    allDivs.filter(u => u.parentDivisionId === d.id).forEach(u => ordered.push({ div: u, level: 'sub' }));
+                  });
+                  allDivs.filter(d => !(getDivKind(d) === 'شعبة' && !d.parentDivisionId) && !(d.parentDivisionId && allDivs.some(p => p.id === d.parentDivisionId))).forEach(u => ordered.push({ div: u, level: 'standalone' }));
+                  return ordered.map(({ div, level }) => `
+                    <tr class="hover:bg-slate-50/70">
+                      <td class="px-3 py-2.5 whitespace-nowrap sticky right-0 bg-white">
+                        <div class="flex items-center gap-1.5 ${level === 'sub' ? 'pr-4' : ''}">
+                          ${level === 'sub' ? '<span class="text-teal-500 font-bold">↳</span>' : ''}
+                          <span class="font-bold text-slate-900">${escapeHtml(div.name)}</span>
+                        </div>
+                        <div class="text-[10px] ${level === 'sub' ? 'pr-6' : ''} text-slate-400">${level === 'main' ? 'شعبة رئيسية' : (level === 'sub' ? 'وحدة فرعية' : 'وحدة مستقلة')}</div>
+                      </td>
+                      ${DIVISION_WINDOW_DEFS.map(w => `
+                        <td class="px-2 py-2.5 text-center">
+                          <input type="checkbox" ${isTabVisibleForDivision(w.id, div.id) ? 'checked' : ''} onchange="toggleDivisionTab('${div.id}', '${w.id}', this.checked, false)"
+                            class="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer" />
+                        </td>
+                      `).join('')}
+                    </tr>
+                  `).join('');
+                })()}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div class="glass-card rounded-2xl overflow-hidden">
