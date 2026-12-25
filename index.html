@@ -1479,6 +1479,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           ? 'تهميش بضغطة زر، إعادة توجيه للشُعب، إرجاع للاستيفاء، أو تأكيد وصول الكتاب الورقي الرسمي'
           : 'استعراض الكتب المهمّشة من مدير القسم، تسجيل قيد التنفيذ، ورفع موقف الشعبة';
         actionsEl.innerHTML = `
+          ${(currentUser && (currentUser.role === 'manager' || hasPerm('canIssueLetters'))) ? `
+            <button onclick="openTrashLettersModal()" class="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1.5">
+              <i data-lucide="trash-2" class="w-4 h-4"></i><span>سلة المحذوفات (${(state.settings.trashLetters || []).length})</span>
+            </button>
+          ` : ''}
           <button onclick="exportIncomingCSV()" class="px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5">
             <i data-lucide="download" class="w-4 h-4"></i><span>تصدير سجل الوارد CSV</span>
           </button>
@@ -1488,6 +1493,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         titleEl.textContent = 'سجل الصادر وتصدير الكتب إلى المدارس';
         subEl.textContent = 'إصدار كتب رسمية موجهة لمدرسة محددة أو تعميمها على جميع المدارس مع متابعة الاستلام';
         actionsEl.innerHTML = `
+          ${(currentUser && (currentUser.role === 'manager' || hasPerm('canIssueLetters'))) ? `
+            <button onclick="openTrashLettersModal()" class="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1.5">
+              <i data-lucide="trash-2" class="w-4 h-4"></i><span>سلة المحذوفات (${(state.settings.trashLetters || []).length})</span>
+            </button>
+          ` : ''}
           <button onclick="exportOutgoingCSV()" class="px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5">
             <i data-lucide="download" class="w-4 h-4"></i><span>تصدير الصادر CSV</span>
           </button>
@@ -1981,7 +1991,15 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
                 <h4 class="text-base font-extrabold text-slate-900">${escapeHtml(l.subject)}</h4>
                 <p class="text-xs text-slate-600 mt-1">الجهة المُصدِرة: ${escapeHtml(l.fromName)} • إلى: <strong class="text-[#0f2942]">${escapeHtml(l.toName)}</strong></p>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                ${(currentUser && (currentUser.role === 'manager' || hasPerm('canIssueLetters'))) ? `
+                  <button onclick="openEditLetterModal('${l.id}')" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1">
+                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i><span>تعديل</span>
+                  </button>
+                  <button onclick="deleteLetterById('${l.id}')" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>حذف</span>
+                  </button>
+                ` : ''}
                 <button onclick="openLetterDetail('${l.id}')" class="px-4 py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold flex items-center gap-1.5">
                   <i data-lucide="printer" class="w-3.5 h-3.5"></i><span>معاينة وطباعة الكتاب</span>
                 </button>
@@ -3727,6 +3745,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
             <button type="button" onclick="openEditLetterModal('${l.id}')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5">
               <i data-lucide="pencil" class="w-4 h-4"></i><span>تعديل الكتاب</span>
             </button>
+            <button type="button" onclick="deleteLetterById('${l.id}')" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5">
+              <i data-lucide="trash-2" class="w-4 h-4"></i><span>حذف الكتاب</span>
+            </button>
           ` : ''}
           <button type="button" onclick="openUploadReceipt('${l.id}')" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1.5">
             <i data-lucide="receipt" class="w-4 h-4"></i><span>وصل الرفع الإلكتروني</span>
@@ -3745,6 +3766,105 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       renderQR('letter-qr-box', ensureLetterVerifyCode(l), 74);
     }
 
+
+    function purgeExpiredTrashLetters() {
+      if (!Array.isArray(state.settings.trashLetters)) state.settings.trashLetters = [];
+      const nowMs = Date.now();
+      const maxAgeMs = 30 * 24 * 60 * 60 * 1000;
+      state.settings.trashLetters = state.settings.trashLetters.filter(item => {
+        const deletedMs = Number(item.deletedAtMs || nowMs);
+        return (nowMs - deletedMs) < maxAgeMs;
+      });
+    }
+
+    function deleteLetterById(letterId) {
+      const l = (state.letters || []).find(x => x.id === letterId);
+      if (!l) return;
+      if (!currentUser || (currentUser.role !== 'manager' && !hasPerm('canIssueLetters'))) {
+        showToast('ليست لديك صلاحية حذف الكتب', 'error');
+        return;
+      }
+      if (!confirm(`نقل الكتاب رقم (${l.bookNo}) إلى سلة المحذوفات لمدة 30 يوماً؟\nالموضوع: ${l.subject}\n(يمكنك استعادته في أي وقت خلال 30 يوماً)`)) return;
+      purgeExpiredTrashLetters();
+      state.settings.trashLetters.unshift({
+        letter: l,
+        deletedAt: nowStr(),
+        deletedAtMs: Date.now(),
+        deletedBy: currentUser.name || 'الإدارة'
+      });
+      state.letters = state.letters.filter(x => x.id !== letterId);
+      addAudit('نقل كتاب إلى سلة المحذوفات', `الكتاب رقم ${l.bookNo}: ${l.subject}`);
+      saveState();
+      closeModal();
+      renderSidebar();
+      renderCurrentTab();
+      showToast(`تم نقل الكتاب رقم ${l.bookNo} إلى سلة المحذوفات (30 يوماً)`);
+    }
+
+    function restoreTrashedLetter(idx) {
+      purgeExpiredTrashLetters();
+      const item = state.settings.trashLetters[idx];
+      if (!item || !item.letter) return;
+      state.letters.unshift(item.letter);
+      state.settings.trashLetters.splice(idx, 1);
+      addAudit('استعادة كتاب من سلة المحذوفات', `استعادة الكتاب رقم ${item.letter.bookNo}: ${item.letter.subject}`);
+      saveState();
+      renderSidebar();
+      renderCurrentTab();
+      showToast(`تمت استعادة الكتاب رقم ${item.letter.bookNo}`);
+      openTrashLettersModal();
+    }
+
+    function permanentlyDeleteTrashedLetter(idx) {
+      if (!currentUser || currentUser.role !== 'manager') {
+        showToast('الحذف النهائي متاح لمدير القسم فقط', 'error');
+        return;
+      }
+      const item = state.settings.trashLetters[idx];
+      if (!item || !item.letter) return;
+      if (!confirm(`حذف نهائي لا يمكن التراجع عنه للكتاب رقم (${item.letter.bookNo})؟`)) return;
+      state.settings.trashLetters.splice(idx, 1);
+      addAudit('حذف نهائي لكتاب', `الكتاب رقم ${item.letter.bookNo}: ${item.letter.subject}`);
+      saveState();
+      showToast('تم الحذف النهائي للكتاب');
+      openTrashLettersModal();
+    }
+
+    function openTrashLettersModal() {
+      purgeExpiredTrashLetters();
+      const list = state.settings.trashLetters || [];
+      const isMgr = currentUser && currentUser.role === 'manager';
+      openModal(`سلة المحذوفات (${list.length}) — الحفظ التلقائي 30 يوماً`, `
+        <div class="space-y-3">
+          ${list.length === 0 ? `
+            <div class="p-8 text-center text-slate-400 text-sm font-bold">سلة المحذوفات فارغة حالياً.</div>
+          ` : list.map((item, idx) => {
+            const l = item.letter || {};
+            const daysLeft = Math.max(0, 30 - Math.floor((Date.now() - Number(item.deletedAtMs || Date.now())) / (24 * 60 * 60 * 1000)));
+            return `
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div class="space-y-0.5">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-mono font-bold bg-white px-2 py-0.5 rounded border border-slate-200">كتاب ${escapeHtml(l.bookNo || '-')}</span>
+                    <span class="text-slate-500">${l.direction === 'outgoing' ? 'صادر' : 'وارد'}</span>
+                    <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">متبقي ${daysLeft} يوم</span>
+                  </div>
+                  <div class="font-extrabold text-slate-900">${escapeHtml(l.subject || '-')}</div>
+                  <div class="text-[11px] text-slate-500">حُذف بواسطة: ${escapeHtml(item.deletedBy || '-')} • ${escapeHtml(item.deletedAt || '-')}</div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="restoreTrashedLetter(${idx})" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">استعادة</button>
+                  ${isMgr ? `<button type="button" onclick="permanentlyDeleteTrashedLetter(${idx})" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold">حذف نهائي</button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+          <div class="flex justify-end pt-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold">إغلاق</button>
+          </div>
+        </div>
+      `);
+    }
 
     function openEditLetterModal(letterId) {
       const l = state.letters.find(x => x.id === letterId);
@@ -6234,6 +6354,30 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       if (window.lucide) lucide.createIcons();
     }
 
+    window.__qrRpcCache = {};
+    async function verifyLetterDirectRpc(code) {
+      const clean = extractQrLookupCode(code);
+      if (!clean || typeof SUPABASE_URL === 'undefined' || typeof SUPABASE_KEY === 'undefined') return null;
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verify_letter`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': SUPABASE_KEY,
+            'Authorization': `Bearer ${SUPABASE_KEY}`
+          },
+          body: JSON.stringify({ p_code: clean })
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const row = Array.isArray(data) ? data[0] : data;
+        if (row && typeof row === 'object' && row.bookNo) return row;
+        return null;
+      } catch (e) {
+        return null;
+      }
+    }
+
     window.__qrAutoSyncedOnce = false;
     function findLetterByQrCode(code) {
       const clean = extractQrLookupCode(code);
@@ -6267,19 +6411,29 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       if (av) av.classList.add('hidden');
       qv.classList.remove('hidden');
 
-      const letter = findLetterByQrCode(code);
+      const cleanKey = extractQrLookupCode(code).toLowerCase();
+      const letter = window.__qrRpcCache[cleanKey] || findLetterByQrCode(code);
 
-      if (!letter && !window.__qrAutoSyncedOnce && typeof pullStateFromCloud === 'function') {
+      if (!letter && !window.__qrAutoSyncedOnce) {
         window.__qrAutoSyncedOnce = true;
         qv.innerHTML = `
           <div class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-[#0f2942] via-[#133658] to-[#0b1f33]">
             <div class="glass-card rounded-3xl max-w-md w-full p-8 text-center space-y-3">
               <div class="w-12 h-12 mx-auto rounded-full border-4 border-teal-500 border-t-transparent animate-spin"></div>
-              <h1 class="text-lg font-extrabold text-slate-900">جاري التحقق من السجل السحابي...</h1>
-              <p class="text-xs text-slate-500">يتم الآن مطابقة الرمز المرجعي مع قاعدة بيانات قسم تربية الحجاج</p>
+              <h1 class="text-lg font-extrabold text-slate-900">جاري التحقق الفوري من السجل الرسمي...</h1>
+              <p class="text-xs text-slate-500">يتم الآن مطابقة الرمز المرجعي مباشرةً مع قاعدة بيانات قسم تربية الحجاج</p>
             </div>
           </div>`;
-        Promise.resolve(pullStateFromCloud()).finally(() => renderQrVerifyView(code));
+        verifyLetterDirectRpc(code).then(rpcRow => {
+          if (rpcRow) {
+            window.__qrRpcCache[cleanKey] = rpcRow;
+            renderQrVerifyView(code);
+          } else if (typeof pullStateFromCloud === 'function') {
+            Promise.resolve(pullStateFromCloud(true)).finally(() => renderQrVerifyView(code));
+          } else {
+            renderQrVerifyView(code);
+          }
+        });
         return;
       }
 
