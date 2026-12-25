@@ -4933,83 +4933,265 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
     }
 
     let trackerSearchQuery = '';
-    function renderTrackerView(container) {
-      const accessible = state.letters.filter(l => {
+    window.__trackerFilter = window.__trackerFilter || 'all';
+    window.__trackerSort = window.__trackerSort || 'newest';
+
+    function trackerElapsedLabel(l) {
+      const dStr = l.bookDate || l.createdAt || '';
+      const d = new Date(String(dStr).slice(0, 10));
+      if (isNaN(d.getTime())) return '';
+      const days = Math.max(0, Math.floor((Date.now() - d.getTime()) / (24 * 60 * 60 * 1000)));
+      if (days === 0) return 'اليوم';
+      if (days === 1) return 'منذ يوم واحد';
+      if (days === 2) return 'منذ يومين';
+      if (days <= 10) return `منذ ${days} أيام`;
+      return `منذ ${days} يوماً`;
+    }
+
+    function trackerStageText(l) {
+      if (l.direction === 'outgoing') return l.schoolAcknowledged ? 'تم الاطلاع والاستلام' : 'صادر — بانتظار الاستلام';
+      const map = {
+        pending_endorsement: 'بانتظار التهميش',
+        endorsed_waiting_original: 'مهمّش — بانتظار الأصل',
+        in_progress: 'قيد التنفيذ بالشعبة',
+        completed_by_division: 'مُنجز ومرفوع للمدير',
+        returned: 'مُرجَع للاستيفاء',
+        original_received: 'منجز ومغلق',
+        archived: 'مؤرشف'
+      };
+      return map[l.status] || 'قيد المتابعة';
+    }
+
+    function buildTrackerWhatsAppUrl(l) {
+      const vCode = ensureLetterVerifyCode(l);
+      const url = buildQrVerifyUrl(vCode);
+      const stage = trackerStageText(l);
+      const lastNote = (l.history && l.history.length) ? l.history[l.history.length - 1].note : '—';
+      const msg = [
+        `متابعة معاملة رسمية — ${state.settings.departmentName || 'قسم تربية الحجاج'}`,
+        `العدد: ${l.bookNo} | التاريخ: ${l.bookDate || ''}`,
+        `الموضوع: ${l.subject}`,
+        `الحالة الحالية: ${stage}`,
+        `آخر تحديث: ${lastNote}`,
+        `رابط التحقق الإلكتروني: ${url}`
+      ].join('\n');
+      return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    }
+
+    function addTrackerQuickNote(letterId) {
+      const l = (state.letters || []).find(x => x.id === letterId);
+      if (!l) return;
+      const note = prompt(`إضافة تحديث / ملاحظة متابعة على الكتاب رقم (${l.bookNo}):`);
+      if (!note || !note.trim()) return;
+      if (!Array.isArray(l.history)) l.history = [];
+      l.history.push({ time: nowStr(), actor: currentUser ? currentUser.name : 'المستخدم', note: note.trim() });
+      l.updatedAt = nowStr();
+      addAudit('تحديث متابعة كتاب', `الكتاب رقم ${l.bookNo}: ${note.trim()}`);
+      saveState();
+      showToast('تمت إضافة تحديث المتابعة وحفظه سحابياً');
+      renderTrackerResultsOnly();
+    }
+
+    function getTrackerAccessibleLetters() {
+      return (state.letters || []).filter(l => {
         if (!canViewLetter(l)) return false;
         if (currentUser.role === 'manager' || currentUser.role === 'deputy' || currentUser.role === 'clerk') return true;
         if (currentUser.role === 'division') return l.toEntityId === currentUser.entityId || l.fromEntityId === currentUser.entityId;
         return l.fromEntityId === currentUser.entityId || l.toEntityId === currentUser.entityId || l.fromName === currentUser.name;
       });
-      const q = trackerSearchQuery.trim().toLowerCase();
-      const filtered = q
-        ? accessible.filter(l =>
-            (l.bookNo || '').toLowerCase().includes(q) ||
-            (l.subject || '').toLowerCase().includes(q) ||
-            (l.fromName || '').toLowerCase().includes(q) ||
-            (l.receiptNo || '').toLowerCase().includes(q)
-          )
-        : accessible;
+    }
+
+    function filterTrackerList(accessible, filterKey, qRaw) {
+      let list = accessible.slice();
+      if (filterKey === 'incoming') list = list.filter(l => l.direction === 'incoming');
+      else if (filterKey === 'outgoing') list = list.filter(l => l.direction === 'outgoing');
+      else if (filterKey === 'waiting') list = list.filter(l => (l.direction === 'outgoing' && !l.schoolAcknowledged) || l.status === 'pending_endorsement' || l.status === 'returned');
+      else if (filterKey === 'in_progress') list = list.filter(l => l.status === 'in_progress' || l.status === 'endorsed_waiting_original' || l.status === 'completed_by_division');
+      else if (filterKey === 'done') list = list.filter(l => l.status === 'original_received' || l.status === 'archived' || (l.direction === 'outgoing' && l.schoolAcknowledged));
+      else if (filterKey === 'overdue') list = list.filter(l => isOverdue(l));
+
+      const q = String(qRaw || '').trim().toLowerCase();
+      if (q) {
+        list = list.filter(l => {
+          const lastNote = (l.history && l.history.length) ? String(l.history[l.history.length - 1].note || '') : '';
+          return (
+            String(l.bookNo || '').toLowerCase().includes(q) ||
+            String(l.verifyCode || '').toLowerCase().includes(q) ||
+            String(l.subject || '').toLowerCase().includes(q) ||
+            String(l.fromName || '').toLowerCase().includes(q) ||
+            String(l.toName || '').toLowerCase().includes(q) ||
+            String(l.receiptNo || '').toLowerCase().includes(q) ||
+            lastNote.toLowerCase().includes(q)
+          );
+        });
+      }
+
+      if (window.__trackerSort === 'oldest') list.reverse();
+      return list;
+    }
+
+    function renderTrackerResultsOnly() {
+      const box = document.getElementById('tracker-results');
+      const countEl = document.getElementById('tracker-shown-count');
+      if (!box) return;
+      const accessible = getTrackerAccessibleLetters();
+      const filtered = filterTrackerList(accessible, window.__trackerFilter, trackerSearchQuery);
+      if (countEl) countEl.textContent = String(filtered.length);
+
+      if (filtered.length === 0) {
+        box.innerHTML = `
+          <div class="text-center py-12 text-slate-400 space-y-2">
+            <i data-lucide="inbox" class="w-10 h-10 mx-auto opacity-40"></i>
+            <p class="text-sm font-bold text-slate-500">لا توجد معاملات مطابقة حالياً</p>
+            <p class="text-xs">جرّب تغيير الفلتر أو البحث برقم الكتاب، رمز التوثيق، اسم المدرسة، أو الموضوع.</p>
+          </div>`;
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+
+      const canNote = currentUser && (currentUser.role === 'manager' || currentUser.role === 'deputy' || currentUser.role === 'division' || hasPerm('canIssueLetters'));
+      box.innerHTML = filtered.map(l => {
+        const vCode = ensureLetterVerifyCode(l);
+        const elapsed = trackerElapsedLabel(l);
+        const over = isOverdue(l);
+        const hist = Array.isArray(l.history) ? l.history : [];
+        return `
+          <div class="rounded-2xl border ${over ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200 bg-white'} p-4 space-y-3 shadow-sm hover:shadow-md transition">
+            <div class="flex flex-wrap items-start justify-between gap-2.5">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-mono text-xs font-extrabold text-[#0f2942] bg-slate-100 px-2.5 py-0.5 rounded-lg border border-slate-200">${l.direction === 'outgoing' ? 'صادر' : 'وارد'} ${escapeHtml(l.bookNo)}</span>
+                  ${statusBadge(l)}
+                  ${over ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-600 text-white">متجاوز للمهلة</span>` : ''}
+                  ${elapsed ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${elapsed}</span>` : ''}
+                  <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">${escapeHtml(vCode)}</span>
+                </div>
+                <h4 class="text-sm font-extrabold text-slate-900 mt-1.5 leading-6">${escapeHtml(l.subject)}</h4>
+                <p class="text-[11px] text-slate-600 mt-0.5">من: <strong>${escapeHtml(l.fromName)}</strong> ← إلى: <strong class="text-[#0f2942]">${escapeHtml(l.toName)}</strong> • <span dir="ltr">${escapeHtml(formatSlashDate(l.bookDate || ''))}</span></p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button type="button" onclick="copyVerifyLink('${escapeHtml(vCode)}')" title="نسخ رابط المتابعة" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1">
+                  <i data-lucide="link" class="w-3.5 h-3.5"></i><span>نسخ الرابط</span>
+                </button>
+                <a href="${buildTrackerWhatsAppUrl(l)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1">
+                  <i data-lucide="message-circle" class="w-3.5 h-3.5"></i><span>واتساب</span>
+                </a>
+                ${canNote ? `
+                  <button type="button" onclick="addTrackerQuickNote('${l.id}')" class="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold">+ تحديث</button>
+                ` : ''}
+                <button type="button" onclick="openUploadReceipt('${l.id}')" class="px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[11px] font-bold flex items-center gap-1">
+                  <i data-lucide="receipt" class="w-3.5 h-3.5"></i><span>الوصل</span>
+                </button>
+                ${l.direction === 'outgoing' ? `
+                  <button type="button" onclick="printOfficialLetterById('${l.id}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold">طباعة A4</button>
+                ` : ''}
+                <button type="button" onclick="openLetterDetail('${l.id}')" class="px-3 py-1.5 rounded-lg bg-[#0f2942] hover:bg-[#1a3f63] text-white text-[11px] font-bold flex items-center gap-1">
+                  <i data-lucide="eye" class="w-3.5 h-3.5"></i><span>التفاصيل</span>
+                </button>
+              </div>
+            </div>
+
+            ${renderLetterTimeline(l)}
+
+            ${hist.length > 0 ? `
+              <details class="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px]">
+                <summary class="cursor-pointer font-bold text-slate-700 flex items-center justify-between gap-2 select-none">
+                  <span><strong>آخر تحديث:</strong> ${escapeHtml(hist[hist.length - 1].note)} <span class="text-slate-400 font-mono mr-1">(${escapeHtml(hist[hist.length - 1].time)})</span></span>
+                  <span class="text-teal-700 shrink-0 font-extrabold">السجل الكامل (${hist.length})</span>
+                </summary>
+                <div class="mt-2 pt-2 border-t border-slate-200 space-y-1.5">
+                  ${hist.slice().reverse().map(h => `
+                    <div class="flex flex-wrap items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-lg border border-slate-100">
+                      <span class="font-mono text-[10px] text-slate-400 shrink-0">${escapeHtml(h.time)}</span>
+                      <span class="font-bold text-[#0f2942] shrink-0">${escapeHtml(h.actor)}:</span>
+                      <span class="text-slate-700">${escapeHtml(h.note)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </details>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderTrackerView(container) {
+      const accessible = getTrackerAccessibleLetters();
+      const counts = {
+        all: accessible.length,
+        incoming: filterTrackerList(accessible, 'incoming', '').length,
+        outgoing: filterTrackerList(accessible, 'outgoing', '').length,
+        waiting: filterTrackerList(accessible, 'waiting', '').length,
+        in_progress: filterTrackerList(accessible, 'in_progress', '').length,
+        done: filterTrackerList(accessible, 'done', '').length,
+        overdue: filterTrackerList(accessible, 'overdue', '').length
+      };
+      const f = window.__trackerFilter || 'all';
+      const pills = [
+        { k: 'all', lbl: 'الكل', c: counts.all, cls: 'bg-[#0f2942] text-white' },
+        { k: 'waiting', lbl: 'بانتظار إجراء/استلام', c: counts.waiting, cls: 'bg-amber-600 text-white' },
+        { k: 'in_progress', lbl: 'قيد التنفيذ', c: counts.in_progress, cls: 'bg-sky-600 text-white' },
+        { k: 'done', lbl: 'منجز / مستلم', c: counts.done, cls: 'bg-emerald-600 text-white' },
+        { k: 'overdue', lbl: 'متأخر', c: counts.overdue, cls: 'bg-rose-600 text-white' },
+        { k: 'incoming', lbl: 'وارد فقط', c: counts.incoming, cls: 'bg-teal-600 text-white' },
+        { k: 'outgoing', lbl: 'صادر فقط', c: counts.outgoing, cls: 'bg-indigo-600 text-white' }
+      ];
 
       container.innerHTML = `
         <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4">
-          <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+          <div class="flex flex-col lg:flex-row gap-2.5 items-stretch lg:items-center">
             <div class="relative flex-1">
               <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3.5 top-3"></i>
-              <input id="tracker-search-input" type="text" value="${escapeHtml(trackerSearchQuery)}"
-                placeholder="ابحث برقم الكتاب، رقم الوصل، الموضوع، أو اسم المرسل..."
-                class="w-full pr-10 pl-4 py-2.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 outline-none text-xs" />
+              <input id="tracker-search-input" type="search" value="${escapeHtml(trackerSearchQuery)}"
+                placeholder="بحث فوري: رقم الكتاب، رمز التوثيق (HJ-...)، الموضوع، اسم المدرسة، أو آخر ملاحظة..."
+                class="w-full pr-10 pl-4 py-2.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 outline-none text-xs bg-white" />
             </div>
-            <div class="text-xs font-bold text-slate-500 shrink-0 px-3 py-2 rounded-xl bg-slate-100 text-center">
-              المعاملات المعروضة: <span class="text-[#0f2942] font-extrabold">${filtered.length}</span>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <select id="tracker-sort-sel" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none">
+                <option value="newest" ${window.__trackerSort === 'newest' ? 'selected' : ''}>الأحدث أولاً</option>
+                <option value="oldest" ${window.__trackerSort === 'oldest' ? 'selected' : ''}>الأقدم أولاً</option>
+              </select>
+              <button type="button" onclick="manualCloudSync().then(() => renderTrackerView(document.getElementById('main-content')))" class="px-3 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center gap-1">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>تحديث فوري</span>
+              </button>
+              <div class="text-xs font-bold text-slate-500 px-3 py-2.5 rounded-xl bg-slate-100 text-center">
+                المعروض: <span id="tracker-shown-count" class="text-[#0f2942] font-extrabold">0</span>
+              </div>
             </div>
           </div>
 
-          <div id="tracker-results" class="space-y-4">
-            ${filtered.length === 0 ? `
-              <div class="text-center py-12 text-slate-400 space-y-2">
-                <i data-lucide="inbox" class="w-10 h-10 mx-auto opacity-40"></i>
-                <p class="text-sm font-bold text-slate-500">لا توجد معاملات مطابقة حالياً</p>
-                <p class="text-xs">ارفع كتاباً جديداً أو استخدم «نماذج الطلبات الجاهزة» ليظهر مسار المعاملة هنا مباشرة.</p>
-              </div>
-            ` : filtered.map(l => `
-              <div class="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
-                <div class="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="font-mono text-xs font-extrabold text-[#0f2942] bg-white px-2.5 py-0.5 rounded-lg border border-slate-200">${escapeHtml(l.bookNo)}</span>
-                      ${statusBadge(l)}
-                      ${l.templateLabel ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">${escapeHtml(l.templateLabel)}</span>` : ''}
-                    </div>
-                    <h4 class="text-sm font-extrabold text-slate-900 mt-1.5">${escapeHtml(l.subject)}</h4>
-                    <p class="text-[11px] text-slate-500 mt-0.5">من: <strong>${escapeHtml(l.fromName)}</strong> ← إلى: <strong>${escapeHtml(l.toName)}</strong> • ${escapeHtml(l.createdAt || l.bookDate)}</p>
-                  </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" onclick="openUploadReceipt('${l.id}')" class="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[11px] font-bold flex items-center gap-1">
-                      <i data-lucide="receipt" class="w-3.5 h-3.5"></i><span>الوصل</span>
-                    </button>
-                    <button type="button" onclick="openLetterDetail('${l.id}')" class="px-3 py-1.5 rounded-lg bg-[#0f2942] hover:bg-[#1a3f63] text-white text-[11px] font-bold flex items-center gap-1">
-                      <i data-lucide="eye" class="w-3.5 h-3.5"></i><span>التفاصيل</span>
-                    </button>
-                  </div>
-                </div>
-                ${renderLetterTimeline(l)}
-                ${(l.history && l.history.length) ? `<p class="text-[11px] text-slate-600 bg-white px-3 py-2 rounded-lg border border-slate-100"><strong>آخر تحديث:</strong> ${escapeHtml(l.history[l.history.length - 1].note)} <span class="text-slate-400 font-mono mr-1">(${escapeHtml(l.history[l.history.length - 1].time)})</span></p>` : ''}
-              </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${pills.map(p => `
+              <button type="button" onclick="window.__trackerFilter='${p.k}'; renderTrackerView(document.getElementById('main-content'));"
+                class="px-3 py-1.5 rounded-full text-[11px] font-bold transition flex items-center gap-1.5 ${f === p.k ? p.cls + ' shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}">
+                <span>${p.lbl}</span>
+                <span class="px-1.5 py-0.2 rounded-full ${f === p.k ? 'bg-white/25 text-white' : 'bg-white text-slate-600'} text-[10px]">${p.c}</span>
+              </button>
             `).join('')}
           </div>
+
+          <div id="tracker-results" class="space-y-4"></div>
         </div>
       `;
 
       const inp = document.getElementById('tracker-search-input');
       if (inp) {
+        let deb = null;
         inp.addEventListener('input', e => {
           trackerSearchQuery = e.target.value;
-          const pos = e.target.selectionStart;
-          renderTrackerView(container);
-          const inp2 = document.getElementById('tracker-search-input');
-          if (inp2) { inp2.focus(); try { inp2.setSelectionRange(pos, pos); } catch (_) {} }
+          clearTimeout(deb);
+          deb = setTimeout(renderTrackerResultsOnly, 60);
         });
       }
+      const sortSel = document.getElementById('tracker-sort-sel');
+      if (sortSel) {
+        sortSel.addEventListener('change', e => {
+          window.__trackerSort = e.target.value;
+          renderTrackerResultsOnly();
+        });
+      }
+      renderTrackerResultsOnly();
       if (window.lucide) lucide.createIcons();
     }
 
