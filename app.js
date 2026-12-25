@@ -867,14 +867,19 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       { id: 'divisions', label: 'بوابة الوحدات والشُعب واليوزرات', shortLabel: 'الوحدات', icon: 'building-2', defaultOn: false },
       { id: 'schools', label: 'بوابة المدارس واليوزرات', shortLabel: 'المدارس', icon: 'school', defaultOn: false },
       { id: 'staff_accounts', label: 'المعلمين والمدرسين والموظفين', shortLabel: 'الموظفين', icon: 'users', defaultOn: false },
-      { id: 'audit', label: 'سجل الرقابة وتقييم الأداء', shortLabel: 'الرقابة', icon: 'history', defaultOn: false }
+      { id: 'audit', label: 'سجل الرقابة وتقييم الأداء', shortLabel: 'الرقابة', icon: 'history', defaultOn: false },
+      { id: 'ops_staffing', label: 'ملاك المدارس والفائض والشاغر', shortLabel: 'الملاك', icon: 'users-round', defaultOn: false },
+      { id: 'ops_maintenance', label: 'صيانة وأبنية المدارس', shortLabel: 'الصيانة', icon: 'wrench', defaultOn: false },
+      { id: 'ops_leaves', label: 'إدارة الغيابات والإجازات', shortLabel: 'الإجازات', icon: 'calendar-off', defaultOn: false },
+      { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', shortLabel: 'ملف مدرسة', icon: 'building', defaultOn: false },
+      { id: 'ops_stats', label: 'بوابة الإحصاءات والامتحانات', shortLabel: 'الإحصاءات', icon: 'bar-chart-3', defaultOn: false }
     ];
 
     function getDefaultTabVisibleForDivision(tabId, entityId) {
       if (state.settings && state.settings.divisionGlobalTabs && typeof state.settings.divisionGlobalTabs[tabId] === 'boolean') {
         return state.settings.divisionGlobalTabs[tabId];
       }
-      if (tabId === 'v7_map') {
+      if (tabId === 'v7_map' || tabId === 'ops_maintenance') {
         const div = (state.divisions || []).find(d => d.id === entityId);
         if (div && /الابنية|الأبنية|ابنية|أبنية/.test(String(div.name || ''))) return true;
         if (!entityId && typeof isBuildingsUnitUser === 'function' && isBuildingsUnitUser()) return true;
@@ -950,7 +955,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       { id: 'tracker', label: 'وين وصل كتابي؟', shortLabel: 'التتبع', icon: 'git-commit-horizontal', defaultOn: true },
       { id: 'forms_library', label: 'مركز الاستمارات والضوابط', shortLabel: 'الاستمارات', icon: 'folder-open', defaultOn: true },
       { id: 'admin_calendar', label: 'التقويم الإداري', shortLabel: 'التقويم', icon: 'calendar-days', defaultOn: true },
-      { id: 'portals', label: 'التعميمات والتواصل', shortLabel: 'التواصل', icon: 'messages-square', defaultOn: true }
+      { id: 'portals', label: 'التعميمات والتواصل', shortLabel: 'التواصل', icon: 'messages-square', defaultOn: true },
+      { id: 'ops_maintenance', label: 'بلاغات الصيانة والأعطال', shortLabel: 'الصيانة', icon: 'wrench', defaultOn: true },
+      { id: 'ops_stats', label: 'إحصائية المدرسة', shortLabel: 'الإحصائية', icon: 'bar-chart-3', defaultOn: true }
     ];
 
     const STAFF_WINDOW_DEFS = [
@@ -1268,12 +1275,22 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'v7_templates', label: 'الأمر الإداري الذكي', icon: 'wand-2' },
           { id: 'v7_map', label: 'خريطة حالة المدارس', icon: 'map-pinned' },
           { id: 'v7_visits', label: 'دفتر زيارات المشرفين', icon: 'clipboard-check' },
+          { id: 'ops_staffing', label: 'ملاك المدارس والفائض والشاغر', icon: 'users-round' },
+          { id: 'ops_maintenance', label: 'صيانة وأبنية المدارس', icon: 'wrench' },
+          { id: 'ops_leaves', label: 'الغيابات والإجازات', icon: 'calendar-off' },
+          { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', icon: 'building' },
+          { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' },
           { id: 'portals', label: 'بوابات التواصل والتعميمات', icon: 'messages-square' },
           ...(hasPerm('canManageEntities') ? [{ id: 'divisions', label: 'بوابة الوحدات والشُعب واليوزرات', icon: 'building-2' }] : []),
           ...(hasPerm('canManageEntities') ? [{ id: 'schools', label: 'بوابة المدارس واليوزرات', icon: 'school' },
           { id: 'staff_accounts', label: 'المعلمين والمدرسين والموظفين', icon: 'users', badge: state.users.filter(u => u.pendingApproval).length + (state.passwordResetRequests || []).filter(r => r.status === 'pending').length }] : []),
           ...(currentUser.role === 'manager' ? [{ id: 'permissions', label: 'الصلاحيات والتفويض', icon: 'shield-alert' }] : []),
           { id: 'audit', label: 'سجل الرقابة وتقييم الأداء', icon: 'history' },
+          { id: 'ops_staffing', label: 'ملاك المدارس والفائض والشاغر', icon: 'users-round' },
+          { id: 'ops_maintenance', label: 'صيانة وأبنية المدارس', icon: 'wrench' },
+          { id: 'ops_leaves', label: 'الغيابات والإجازات', icon: 'calendar-off' },
+          { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', icon: 'building' },
+          { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' },
           ...(currentUser.role === 'manager' ? [{ id: 'settings', label: 'الإعدادات والنسخ الاحتياطي', icon: 'settings' }] : [])
         ];
       }
@@ -1317,6 +1334,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         { id: 'school_inbox', label: 'وارد وصادر المدرسة', icon: 'mail-open', badge: unack + returned },
         { id: 'requests', label: 'نماذج الطلبات الجاهزة', icon: 'file-signature' },
         { id: 'school_upload', label: 'رفع كتاب رسمي للقسم', icon: 'upload-cloud' },
+        { id: 'ops_maintenance', label: 'بلاغات الصيانة والأعطال', icon: 'wrench' },
+        { id: 'ops_stats', label: 'إحصائية المدرسة', icon: 'bar-chart-3' },
         { id: 'tracker', label: 'وين وصل كتابي؟', icon: 'git-commit-horizontal' },
         { id: 'forms_library', label: 'مركز الاستمارات والضوابط', icon: 'folder-open' },
         { id: 'admin_calendar', label: 'التقويم الإداري', icon: 'calendar-days' },
@@ -1611,6 +1630,26 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         titleEl.textContent = 'متابعة حالة المعاملة — وين وصل كتابي؟';
         subEl.textContent = 'ابحث برقم الكتاب أو الموضوع لمتابعة مراحل سير المعاملة خطوة بخطوة وطباعة وصل الرفع';
         renderTrackerView(mainEl);
+      } else if (activeTab === 'ops_staffing') {
+        titleEl.textContent = 'ملاك المدارس والفائض والشاغر';
+        subEl.textContent = 'حساب الفائض والشاغر تلقائياً لكل مدرسة واختصاص قبل إصدار أوامر النقل والتنسيب';
+        renderOpsStaffingView(mainEl);
+      } else if (activeTab === 'ops_maintenance') {
+        titleEl.textContent = 'صيانة وأبنية المدارس وبلاغات الأعطال';
+        subEl.textContent = 'رفع ومتابعة بلاغات الأعطال المدرسية بالصور وحالة الإنجاز والتكلفة التقديرية';
+        renderOpsMaintenanceView(mainEl);
+      } else if (activeTab === 'ops_leaves') {
+        titleEl.textContent = 'إدارة الغيابات والإجازات';
+        subEl.textContent = 'سجل مركزي للإجازات الاعتيادية والمرضية مع تنبيهات تجاوز الرصيد والغياب المتكرر';
+        renderOpsLeavesView(mainEl);
+      } else if (activeTab === 'ops_school_profile') {
+        titleEl.textContent = 'ملف المدرسة الشامل';
+        subEl.textContent = 'عرض موحد لكل بيانات المدرسة وملاكها وصيانتها وكتبها وزيارات المشرفين';
+        renderOpsSchoolProfileView(mainEl);
+      } else if (activeTab === 'ops_stats') {
+        titleEl.textContent = 'بوابة الإحصاءات والقبول والامتحانات';
+        subEl.textContent = 'تجميع إحصاءات الطلاب والصفوف ونسب النجاح لجميع المدارس وتصديرها للمديرية العامة';
+        renderOpsStatsView(mainEl);
       } else if (activeTab === 'forms_library') {
         titleEl.textContent = 'مركز الاستمارات والضوابط';
         subEl.textContent = 'مكتبة مركزية للاستمارات الرسمية، التعليمات، والكتب الوزارية المتكررة للتحميل في أي وقت';
