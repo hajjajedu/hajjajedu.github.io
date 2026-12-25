@@ -2314,36 +2314,97 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       `).join('');
     }
 
+    function getDivKind(d) {
+      return d.type || (String(d.name || '').startsWith('وحدة') ? 'وحدة' : 'شعبة');
+    }
+
     function renderDivisionsCards() {
       const grid = document.getElementById('divisions-grid');
       if (!grid) return;
       const q = divisionSearchQ.trim().toLowerCase();
-      const filtered = state.divisions.filter(d => !q || d.name.toLowerCase().includes(q) || (d.head || '').toLowerCase().includes(q));
-      grid.innerHTML = filtered.length === 0 ? '<div class="col-span-full glass-card rounded-2xl p-8 text-center text-slate-400 text-sm">لا توجد شعب أو وحدات مطابقة للبحث.</div>' : filtered.map(d => {
+      const all = state.divisions || [];
+      const matches = d => !q || String(d.name || '').toLowerCase().includes(q) || String(d.head || '').toLowerCase().includes(q);
+
+      const mainDivs = all.filter(d => getDivKind(d) === 'شعبة' && !d.parentDivisionId);
+      const nestedByParent = {};
+      const standaloneUnits = [];
+      all.forEach(d => {
+        if (getDivKind(d) === 'شعبة' && !d.parentDivisionId) return;
+        if (d.parentDivisionId && all.some(p => p.id === d.parentDivisionId)) {
+          if (!nestedByParent[d.parentDivisionId]) nestedByParent[d.parentDivisionId] = [];
+          nestedByParent[d.parentDivisionId].push(d);
+        } else {
+          standaloneUnits.push(d);
+        }
+      });
+
+      const visibleDivs = mainDivs.filter(d => matches(d) || (nestedByParent[d.id] || []).some(matches));
+      const visibleStandalone = standaloneUnits.filter(matches);
+
+      if (visibleDivs.length === 0 && visibleStandalone.length === 0) {
+        grid.innerHTML = '<div class="col-span-full glass-card rounded-2xl p-8 text-center text-slate-400 text-sm">لا توجد شعب أو وحدات مطابقة للبحث.</div>';
+        return;
+      }
+
+      const renderUnitRow = (u) => {
+        const uAssigned = state.letters.filter(l => l.direction === 'incoming' && l.toEntityId === u.id).length;
+        const uUsers = state.users.filter(x => x.entityId === u.id).length;
+        return `
+          <div class="rounded-xl bg-white border border-slate-200 p-3 space-y-2">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">وحدة فرعية</span>
+                  <span class="text-xs font-extrabold text-slate-900">${escapeHtml(u.name)}</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">المسؤول: <strong class="text-slate-700">${escapeHtml(u.head || 'غير محدد')}</strong> • محال: ${uAssigned}</p>
+              </div>
+              <div class="flex items-center gap-1 text-[10px] font-bold shrink-0">
+                <button type="button" onclick="openAddEntityUserModal('division', '${u.id}', '${escapeHtml(u.name)}')" class="px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800">+ يوزر (${uUsers})</button>
+                <button type="button" onclick="openEditDivisionModal('${u.id}')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700">تعديل</button>
+                <button type="button" onclick="deleteDivision('${u.id}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700">حذف</button>
+              </div>
+            </div>
+            <div class="space-y-1">${renderEntityUsersList(u.id)}</div>
+          </div>
+        `;
+      };
+
+      const divCardsHtml = visibleDivs.map(d => {
         const assigned = state.letters.filter(l => l.direction === 'incoming' && l.toEntityId === d.id).length;
         const open = state.letters.filter(l => l.direction === 'incoming' && l.toEntityId === d.id && !['original_received', 'returned', 'archived'].includes(l.status)).length;
         const uCount = state.users.filter(x => x.entityId === d.id).length;
-        const kind = d.type || (d.name.startsWith('وحدة') ? 'وحدة' : 'شعبة');
+        const children = (nestedByParent[d.id] || []).filter(c => !q || matches(d) || matches(c));
         return `
-          <div class="glass-card rounded-2xl p-5 flex flex-col justify-between gap-4">
-            <div>
-              <div class="flex items-start justify-between gap-2 mb-3">
+          <div class="glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 border-r-4 border-r-sky-600">
+            <div class="space-y-3">
+              <div class="flex items-start justify-between gap-2">
                 <div class="flex items-center gap-2.5">
                   <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0"><i data-lucide="building-2" class="w-5 h-5"></i></div>
                   <div>
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">${escapeHtml(kind)}</span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">شعبة رئيسية</span>
                     <h4 class="text-base font-extrabold text-slate-900 mt-0.5">${escapeHtml(d.name)}</h4>
                   </div>
                 </div>
                 <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">محال: ${assigned} | مفتوح: ${open}</span>
               </div>
-              <p class="text-xs text-slate-500 mb-3">المسؤول: <strong class="text-slate-700">${escapeHtml(d.head || 'غير محدد')}</strong> ${d.phone ? `• ${escapeHtml(d.phone)}` : ''}</p>
+              <p class="text-xs text-slate-500">المسؤول: <strong class="text-slate-700">${escapeHtml(d.head || 'غير محدد')}</strong> ${d.phone ? `• ${escapeHtml(d.phone)}` : ''}</p>
               <div class="space-y-2">
                 <div class="flex items-center justify-between">
-                  <span class="text-xs font-extrabold text-slate-700">يوزرات الدخول (${uCount})</span>
-                  <button type="button" onclick="openAddEntityUserModal('division', '${d.id}', '${escapeHtml(d.name)}')" class="text-[11px] font-bold text-teal-700 hover:underline flex items-center gap-1"><i data-lucide="user-plus" class="w-3.5 h-3.5"></i><span>إضافة يوزر جديد</span></button>
+                  <span class="text-xs font-extrabold text-slate-700">يوزرات الشعبة (${uCount})</span>
+                  <button type="button" onclick="openAddEntityUserModal('division', '${d.id}', '${escapeHtml(d.name)}')" class="text-[11px] font-bold text-teal-700 hover:underline flex items-center gap-1"><i data-lucide="user-plus" class="w-3.5 h-3.5"></i><span>إضافة يوزر</span></button>
                 </div>
                 <div class="space-y-1.5">${renderEntityUsersList(d.id)}</div>
+              </div>
+
+              <div class="rounded-xl bg-slate-50/90 border border-slate-200 p-3 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-extrabold text-[#0f2942]">الوحدات التابعة للشعبة (${children.length})</span>
+                  <button type="button" onclick="openAddDivisionModal('${d.id}')" class="px-2.5 py-1 rounded-lg bg-[#0f2942] hover:bg-[#1a3f63] text-white text-[10px] font-bold">+ وحدة تابعة</button>
+                </div>
+                ${children.length === 0
+                  ? `<p class="text-[11px] text-slate-400">لا توجد وحدات فرعية مضافة داخل هذه الشعبة بعد.</p>`
+                  : `<div class="space-y-2">${children.map(renderUnitRow).join('')}</div>`}
               </div>
             </div>
             <div class="flex gap-2 pt-3 border-t border-slate-100">
@@ -2353,6 +2414,52 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           </div>
         `;
       }).join('');
+
+      const standaloneHtml = visibleStandalone.length === 0 ? '' : `
+        <div class="col-span-full pt-2">
+          <h3 class="text-sm font-extrabold text-slate-800 mb-3 flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+            <span>الوحدات المستقلة / الأخرى (${visibleStandalone.length})</span>
+          </h3>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            ${visibleStandalone.map(d => {
+              const assigned = state.letters.filter(l => l.direction === 'incoming' && l.toEntityId === d.id).length;
+              const open = state.letters.filter(l => l.direction === 'incoming' && l.toEntityId === d.id && !['original_received', 'returned', 'archived'].includes(l.status)).length;
+              const uCount = state.users.filter(x => x.entityId === d.id).length;
+              return `
+                <div class="glass-card rounded-2xl p-5 flex flex-col justify-between gap-4 border-r-4 border-r-amber-500">
+                  <div>
+                    <div class="flex items-start justify-between gap-2 mb-3">
+                      <div class="flex items-center gap-2.5">
+                        <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0"><i data-lucide="layers" class="w-5 h-5"></i></div>
+                        <div>
+                          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">وحدة مستقلة</span>
+                          <h4 class="text-base font-extrabold text-slate-900 mt-0.5">${escapeHtml(d.name)}</h4>
+                        </div>
+                      </div>
+                      <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">محال: ${assigned} | مفتوح: ${open}</span>
+                    </div>
+                    <p class="text-xs text-slate-500 mb-3">المسؤول: <strong class="text-slate-700">${escapeHtml(d.head || 'غير محدد')}</strong> ${d.phone ? `• ${escapeHtml(d.phone)}` : ''}</p>
+                    <div class="space-y-2">
+                      <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold text-slate-700">يوزرات الوحدة (${uCount})</span>
+                        <button type="button" onclick="openAddEntityUserModal('division', '${d.id}', '${escapeHtml(d.name)}')" class="text-[11px] font-bold text-teal-700 hover:underline flex items-center gap-1"><i data-lucide="user-plus" class="w-3.5 h-3.5"></i><span>إضافة يوزر جديد</span></button>
+                      </div>
+                      <div class="space-y-1.5">${renderEntityUsersList(d.id)}</div>
+                    </div>
+                  </div>
+                  <div class="flex gap-2 pt-3 border-t border-slate-100">
+                    <button onclick="openEditDivisionModal('${d.id}')" class="flex-1 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold">تعديل البيانات / ربط بشعبة</button>
+                    <button onclick="deleteDivision('${d.id}')" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">حذف</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+      grid.innerHTML = divCardsHtml + standaloneHtml;
       if (window.lucide) lucide.createIcons();
     }
 
@@ -4262,21 +4369,30 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       });
     }
 
-    function openAddDivisionModal() {
-      openModal('إضافة شعبة أو وحدة جديدة', `
+    function openAddDivisionModal(preselectedParentId = '') {
+      const parentOptions = (state.divisions || []).filter(x => getDivKind(x) === 'شعبة' && !x.parentDivisionId);
+      const isSubUnit = Boolean(preselectedParentId);
+      openModal(isSubUnit ? 'إضافة وحدة فرعية داخل شعبة' : 'إضافة شعبة أو وحدة جديدة', `
         <form id="add-div-form" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">النوع</label>
               <select id="nd-type" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
-                <option value="شعبة">شعبة</option>
-                <option value="وحدة">وحدة</option>
+                <option value="شعبة" ${!isSubUnit ? 'selected' : ''}>شعبة</option>
+                <option value="وحدة" ${isSubUnit ? 'selected' : ''}>وحدة</option>
               </select>
             </div>
             <div class="sm:col-span-2">
               <label class="block text-xs font-bold text-slate-700 mb-1">اسم الشعبة / الوحدة</label>
               <input id="nd-name" type="text" required placeholder="مثال: وحدة الإحصاء والمعلومات" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
             </div>
+          </div>
+          <div id="nd-parent-wrap" class="${isSubUnit ? '' : 'hidden'}">
+            <label class="block text-xs font-bold text-slate-700 mb-1">تابعة إلى شعبة (اختياري — اتركها «مستقلة» للوحدات الأخرى)</label>
+            <select id="nd-parent" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+              <option value="">بدون (وحدة مستقلة / أخرى)</option>
+              ${parentOptions.map(p => `<option value="${p.id}" ${p.id === preselectedParentId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+            </select>
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">اسم المسؤول</label>
@@ -4292,9 +4408,12 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               <input id="nd-pass" type="text" required value="1234" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono outline-none" />
             </div>
           </div>
-          <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0f2942] text-white text-xs font-bold">إنشاء الشعبة وحساب الدخول</button>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-[#0f2942] text-white text-xs font-bold">إنشاء وحساب الدخول</button>
         </form>
       `);
+      document.getElementById('nd-type').addEventListener('change', ev => {
+        document.getElementById('nd-parent-wrap')?.classList.toggle('hidden', ev.target.value !== 'وحدة');
+      });
       document.getElementById('add-div-form').addEventListener('submit', e => {
         e.preventDefault();
         const username = document.getElementById('nd-user').value.trim();
@@ -4304,7 +4423,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         }
         const id = 'div_' + Date.now();
         const name = document.getElementById('nd-name').value.trim();
-        state.divisions.push({ id, name, type: document.getElementById('nd-type').value, head: document.getElementById('nd-head').value.trim(), username, phone: '' });
+        const type = document.getElementById('nd-type').value;
+        const parentDivisionId = type === 'وحدة' ? (document.getElementById('nd-parent').value || '') : '';
+        state.divisions.push({ id, name, type, parentDivisionId, head: document.getElementById('nd-head').value.trim(), username, phone: '' });
         state.users.push({ id: 'u_' + id, username, password: document.getElementById('nd-pass').value.trim(), role: 'division', roleLabel: 'مسؤول شعبة / وحدة', name, entityId: id, active: true });
         addAudit('إضافة شعبة/وحدة', `إنشاء ${name} بيوزر ${username}`);
         saveState();
@@ -4318,11 +4439,29 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       const d = state.divisions.find(x => x.id === divId);
       const u = state.users.find(x => x.entityId === divId);
       if (!d) return;
+      const curKind = getDivKind(d);
+      const parentOptions = (state.divisions || []).filter(x => x.id !== divId && getDivKind(x) === 'شعبة' && !x.parentDivisionId);
       openModal(`تعديل ${d.name}`, `
         <form id="edit-div-form" class="space-y-4">
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">اسم الشعبة / الوحدة</label>
-            <input id="ed-name" type="text" required value="${escapeHtml(d.name)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">النوع</label>
+              <select id="ed-type" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+                <option value="شعبة" ${curKind === 'شعبة' ? 'selected' : ''}>شعبة</option>
+                <option value="وحدة" ${curKind === 'وحدة' ? 'selected' : ''}>وحدة</option>
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-bold text-slate-700 mb-1">اسم الشعبة / الوحدة</label>
+              <input id="ed-name" type="text" required value="${escapeHtml(d.name)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none" />
+            </div>
+          </div>
+          <div id="ed-parent-wrap" class="${curKind === 'وحدة' ? '' : 'hidden'}">
+            <label class="block text-xs font-bold text-slate-700 mb-1">تابعة إلى شعبة (أو اتركها مستقلة)</label>
+            <select id="ed-parent" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white outline-none">
+              <option value="">بدون (وحدة مستقلة / أخرى)</option>
+              ${parentOptions.map(p => `<option value="${p.id}" ${p.id === d.parentDivisionId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+            </select>
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">اسم المسؤول</label>
@@ -4335,21 +4474,27 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           <button type="submit" class="w-full py-2.5 rounded-xl bg-teal-600 text-white text-xs font-bold">حفظ التعديلات</button>
         </form>
       `);
+      document.getElementById('ed-type').addEventListener('change', ev => {
+        document.getElementById('ed-parent-wrap')?.classList.toggle('hidden', ev.target.value !== 'وحدة');
+      });
       document.getElementById('edit-div-form').addEventListener('submit', e => {
         e.preventDefault();
         const newName = document.getElementById('ed-name').value.trim();
+        const newType = document.getElementById('ed-type').value;
         d.name = newName;
+        d.type = newType;
+        d.parentDivisionId = newType === 'وحدة' ? (document.getElementById('ed-parent').value || '') : '';
         d.head = document.getElementById('ed-head').value.trim();
         if (u) {
           u.name = newName;
           u.password = document.getElementById('ed-pass').value.trim();
         }
         state.letters.forEach(l => { if (l.toEntityId === d.id) l.toName = newName; });
-        addAudit('تعديل شعبة', `تحديث بيانات ${newName}`);
+        addAudit('تعديل شعبة/وحدة', `تحديث بيانات ${newName}`);
         saveState();
         closeModal();
         renderCurrentTab();
-        showToast('تم حفظ بيانات الشعبة بنجاح');
+        showToast('تم حفظ البيانات بنجاح');
       });
     }
 
@@ -4360,13 +4505,14 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         showToast('يجب الإبقاء على شعبة واحدة على الأقل', 'warning');
         return;
       }
-      confirmAction('تأكيد حذف الشعبة', `هل أنت متأكد من حذف "${d.name}" وإلغاء حساب دخولها؟`, 'حذف الشعبة', () => {
+      confirmAction('تأكيد الحذف', `هل أنت متأكد من حذف "${d.name}" وإلغاء حساب دخولها؟`, 'حذف', () => {
+        state.divisions.forEach(x => { if (x.parentDivisionId === divId) x.parentDivisionId = ''; });
         state.divisions = state.divisions.filter(x => x.id !== divId);
         state.users = state.users.filter(u => u.entityId !== divId);
-        addAudit('حذف شعبة', `حذف ${d.name}`);
+        addAudit('حذف شعبة/وحدة', `حذف ${d.name}`);
         saveState();
         renderCurrentTab();
-        showToast('تم حذف الشعبة بنجاح', 'info');
+        showToast('تم الحذف بنجاح', 'info');
       });
     }
 
