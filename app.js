@@ -3106,7 +3106,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               <tbody class="divide-y divide-slate-100">
                 ${(() => {
                   const allDivs = state.divisions || [];
-                  if (allDivs.length === 0) return '<tr><td colspan="16" class="text-center py-6 text-slate-400">لا توجد شُعب أو وحدات مضافة بعد.</td></tr>';
+                  if (allDivs.length === 0) return '<tr><td colspan="21" class="text-center py-6 text-slate-400">لا توجد شُعب أو وحدات مضافة بعد.</td></tr>';
                   const mainDivs = allDivs.filter(d => getDivKind(d) === 'شعبة' && !d.parentDivisionId);
                   const ordered = [];
                   mainDivs.forEach(d => {
