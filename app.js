@@ -8588,7 +8588,155 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
       // Mandatory subdistrict polygon removed — flexible 30 km range enabled.
 
-      enriched.filter(x => x.hasCoords).forEach(item => {
+      // === V9.4: الخريطة الذكية للأولويات (تلوين تلقائي حسب الصيانة والشواغر والإحصائية والكتب) ===
+      const computeSmartPriority = (item) => {
+        const s = item.s || {};
+        const st = state.settings || {};
+        const maint = (st.opsMaintenance || []).filter(m => (m.schoolId === s.id || m.schoolName === s.name) && m.status !== 'منجز' && m.status !== 'مرفوض');
+        const urgentMaint = maint.filter(m => m.priority === 'عاجل');
+        const staffing = (st.opsStaffing || []).filter(r => r.schoolId === s.id || r.schoolName === s.name);
+        const shortage = staffing.reduce((a, r) => a + Math.max(0, (Number(r.needed) || 0) - (Number(r.available) || 0)), 0);
+        const hasStats = (st.opsStats || []).some(r => r.schoolId === s.id || r.schoolName === s.name);
+        const pendingInvReq = ((st.opsInventory && st.opsInventory.requests) || []).filter(r => (r.schoolId === s.id || r.schoolName === s.name) && r.status === 'قيد الانتظار').length;
+
+        const reasons = [];
+        if (urgentMaint.length) reasons.push(`صيانة عاجلة (${urgentMaint.length})`);
+        else if (maint.length) reasons.push(`بلاغ صيانة مفتوح (${maint.length})`);
+        if (shortage > 0) reasons.push(`شاغر ملاك (${shortage})`);
+        if (item.overdue > 0) reasons.push(`كتب متأخرة (${item.overdue})`);
+        if (pendingInvReq > 0) reasons.push(`طلب تجهيزات معلق (${pendingInvReq})`);
+        if (!hasStats && (st.opsStats || []).length > 0) reasons.push('لم تسلّم الإحصائية');
+        if (item.unread > 0) reasons.push(`كتب بانتظار القراءة (${item.unread})`);
+
+        if (urgentMaint.length > 0 || shortage >= 3 || item.overdue > 0) {
+          return { level: 'urgent', label: 'أولوية عاجلة', color: '#e11d48', bg: '#ffe4e6', text: '#be123c', reasons };
+        }
+        if (maint.length > 0 || shortage > 0 || pendingInvReq > 0 || (!hasStats && (st.opsStats || []).length > 0) || item.unread > 0) {
+          return { level: 'watch', label: 'تحتاج متابعة', color: '#d97706', bg: '#fef3c7', text: '#92400e', reasons };
+        }
+        return { level: 'ok', label: 'مستقرة وممتازة', color: '#0d9488', bg: '#ccfbf1', text: '#0f766e', reasons: ['لا توجد بلاغات أو شواغر أو تأخير'] };
+      };
+
+      const priorityItems = enriched.filter(x => x.hasCoords).map(item => ({ item, pr: computeSmartPriority(item) }));
+      const cntUrg = priorityItems.filter(x => x.pr.level === 'urgent').length;
+      const cntWatch = priorityItems.filter(x => x.pr.level === 'watch').length;
+      const cntOk = priorityItems.filter(x => x.pr.level === 'ok').length;
+
+      // Render live legend & interactive filter bar right above the map
+      const oldLegend = document.getElementById('v94-priority-legend');
+      if (oldLegend) oldLegend.remove();
+      const legendEl = document.createElement('div');
+      legendEl.id = 'v94-priority-legend';
+      legendEl.className = 'flex flex-wrap items-center justify-between gap-2 mb-2.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold';
+      legendEl.innerHTML = `
+        <span class="text-slate-700 flex items-center gap-1.5"><span>الخريطة الذكية للأولويات:</span></span>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-pfilter="all" class="v94-pf px-2.5 py-1 rounded-full bg-[#0f2942] text-white text-[11px]">الكل (${priorityItems.length})</button>
+          <button type="button" data-pfilter="urgent" class="v94-pf px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[11px]">عاجلة (${cntUrg})</button>
+          <button type="button" data-pfilter="watch" class="v94-pf px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px]">متابعة (${cntWatch})</button>
+          <button type="button" data-pfilter="ok" class="v94-pf px-2.5 py-1 rounded-full bg-teal-100 text-teal-800 border border-teal-200 text-[11px]">مستقرة (${cntOk})</button>
+        </div>
+        <div class="w-full pt-1.5 border-t border-slate-200 flex flex-wrap items-center gap-3 text-[11px] text-slate-600 font-semibold">
+          <span class="font-extrabold text-slate-700">رموز المراحل:</span>
+          <span class="inline-flex items-center gap-1"><span style="width:18px;height:18px;border-radius:9999px;background:#334155;display:inline-flex;align-items:center;justify-content:center;"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="12" cy="8" r="3"/><path d="M12 11v7M8 14c2-1 6-1 8 0"/></svg></span> رياض أطفال (دائرة)</span>
+          <span class="inline-flex items-center gap-1"><span style="width:18px;height:18px;border-radius:6px;background:#334155;display:inline-flex;align-items:center;justify-content:center;"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="#fff" stroke-width="2.4"><path d="M3 11l9-7 9 7M5 10v10h14V10"/></svg></span> ابتدائية (بيت)</span>
+          <span class="inline-flex items-center gap-1"><span style="width:18px;height:18px;border-radius:5px;background:#334155;display:inline-flex;align-items:center;justify-content:center;"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="#fff" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h1m4 0h1M9 13h1m4 0h1"/></svg></span> متوسطة (مبنى)</span>
+          <span class="inline-flex items-center gap-1"><span style="width:18px;height:18px;clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%);background:#334155;display:inline-flex;align-items:center;justify-content:center;"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="#fff" stroke-width="2.4"><path d="M22 10L12 5 2 10l10 5 10-5z"/></svg></span> ثانوية / إعدادية (قبعة تخرج)</span>
+        </div>
+      `;
+      if (mapEl.parentNode) mapEl.parentNode.insertBefore(legendEl, mapEl);
+
+      const allMarkerObjs = [];
+      priorityItems.forEach(({ item, pr }) => {
+        const color = pr.color;
+        const pulse = pr.level === 'urgent' ? 'box-shadow:0 0 0 5px rgba(225,29,72,0.28),0 3px 8px rgba(0,0,0,0.35);' : 'box-shadow:0 2px 7px rgba(0,0,0,0.32);';
+        const stageText = `${item.s.stage || ''} ${item.s.name || ''}`;
+        const getStageIcon = (txt) => {
+          if (/روض|رياض/.test(txt)) {
+            return {
+              kind: 'روضة أطفال',
+              radius: '9999px',
+              svg: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3"/><path d="M12 11v7"/><path d="M8 14c2-1 6-1 8 0"/><path d="M7 19h10"/></svg>'
+            };
+          }
+          if (/ثانوي|إعدادي|اعدادي|مهني/.test(txt)) {
+            return {
+              kind: 'ثانوية / إعدادية',
+              radius: '4px',
+              extra: 'clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%);',
+              svg: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>'
+            };
+          }
+          if (/متوسط/.test(txt)) {
+            return {
+              kind: 'متوسطة',
+              radius: '7px',
+              svg: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 8h1m4 0h1M9 12h1m4 0h1M10 20v-4h4v4"/></svg>'
+            };
+          }
+          return {
+            kind: 'ابتدائية',
+            radius: '8px',
+            svg: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>'
+          };
+        };
+        const stMeta = getStageIcon(stageText);
+        const sz = pr.level === 'urgent' ? 30 : 27;
+        const icon = L.divIcon({
+          className: '',
+          html: `<div title="${escapeHtml(stMeta.kind)}" style="width:${sz}px;height:${sz}px;border-radius:${stMeta.radius};${stMeta.extra || ''}background:${color};border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;${pulse}">${stMeta.svg}</div>`,
+          iconSize: [sz, sz],
+          iconAnchor: [sz / 2, sz / 2]
+        });
+        const marker = L.marker([item.s.lat, item.s.lng], { icon, draggable: editable }).addTo(map);
+        marker.bindTooltip(escapeHtml(item.s.name), {
+          permanent: true,
+          direction: 'top',
+          offset: [0, -11],
+          className: 'hajjaj-school-label'
+        });
+        marker.bindPopup(`
+          <div style="min-width:215px;line-height:1.7;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
+              <div style="font-weight:800;font-size:13px;color:#0f2942;">${escapeHtml(item.s.name)}</div>
+              <span style="padding:2px 8px;border-radius:99px;font-size:10px;font-weight:800;background:${pr.bg};color:${pr.text};white-space:nowrap;">${pr.label}</span>
+            </div>
+            <div style="font-size:11px;color:#475569;margin-bottom:4px;">${escapeHtml(item.s.stage || '')}</div>
+            <ul style="margin:4px 0 6px;padding-right:16px;font-size:11px;color:#1e293b;">
+              ${pr.reasons.map(r => `<li>${escapeHtml(r)}</li>`).join('')}
+            </ul>
+            <div style="font-size:10px;color:#64748b;direction:ltr;text-align:right;">${item.s.lat.toFixed(5)}, ${item.s.lng.toFixed(5)}</div>
+            <div style="display:flex;gap:5px;margin-top:8px;flex-wrap:wrap;">
+              <button type="button" onclick="if(typeof opsSelectedSchoolId!=='undefined'){opsSelectedSchoolId='${item.s.id}';activeTab='ops_school_profile';renderSidebar();renderCurrentTab();}else{openSchoolProfileModal('${item.s.id}');}" style="background:#0f2942;color:#fff;padding:4px 8px;border-radius:8px;font-size:11px;font-weight:700;border:none;cursor:pointer;">ملف المدرسة الشامل</button>
+              <a href="https://www.google.com/maps?q=${item.s.lat},${item.s.lng}" target="_blank" rel="noopener" style="background:#0d9488;color:#fff;padding:4px 8px;border-radius:8px;font-size:11px;font-weight:700;text-decoration:none;">خرائط Google</a>
+            </div>
+          </div>
+        `);
+        if (editable) {
+          marker.on('dragend', ev => {
+            const pos = ev.target.getLatLng();
+            saveSchoolCoords(item.s.id, pos.lat, pos.lng, false);
+          });
+        }
+        allMarkerObjs.push({ marker, level: pr.level });
+      });
+
+      legendEl.querySelectorAll('.v94-pf').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const f = btn.getAttribute('data-pfilter');
+          allMarkerObjs.forEach(({ marker, level }) => {
+            if (f === 'all' || level === f) {
+              if (!map.hasLayer(marker)) marker.addTo(map);
+            } else {
+              if (map.hasLayer(marker)) map.removeLayer(marker);
+            }
+          });
+          legendEl.querySelectorAll('.v94-pf').forEach(b => b.classList.remove('ring-2', 'ring-offset-1', 'ring-[#0f2942]'));
+          btn.classList.add('ring-2', 'ring-offset-1', 'ring-[#0f2942]');
+        });
+      });
+
+      /* REPLACED BY V9.4 SMART PRIORITY LOOP */ if (false) enriched.filter(x => x.hasCoords).forEach(item => {
         const color = getSchoolPinColor(item.status);
         const icon = L.divIcon({
           className: '',
