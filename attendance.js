@@ -14,6 +14,10 @@
   const atSchool = u => /مدرسة|ابتدائية|متوسطة|[إا]عدادية|ثانوية|روضة/.test(u.workplace || '') || (state.schools || []).some(x => x.name && x.name === u.workplace);
   const inUnit = u => state.divisions.some(d => d.id === u.entityId || (d.name && d.name === u.workplace)) || /شعبة|وحدة|القسم|الديوان/.test(u.workplace || '');
   const isHq = u => u.role !== 'school' && u.role !== 'manager' && (['division', 'clerk', 'deputy'].includes(u.role) || inUnit(u) || (u.role === 'staff' && !atSchool(u)));
+  const unitOf = u => state.divisions.find(d => d.id === u.entityId) || state.divisions.find(d => d.name && d.name === u.workplace);
+  const isMain = (u, d) => d && (u.id === 'u_' + d.id || u.name === d.name);
+  const label = u => { const d = unitOf(u); return isMain(u, d) && d.head ? d.head : u.name; };
+  const unitName = u => (unitOf(u) || {}).name || 'موظفو القسم';
   const staff = () => state.users.filter(u => isHq(u) && u.active !== false && (place === 'all' || (u.workplace || '') === place));
   const api = () => SUPABASE_URL + '/rest/v1/edu_attendance';
   let day = today(), place = 'all', marks = {}, ready = false, ticket = 0;
@@ -51,11 +55,33 @@
       try {
         const code = await rpc('att_code', { p_pin: pin });
         if (!open) return;
-        if (code !== last) { last = code; body.innerHTML = ''; new QRCode(body, { text: 'ATT:' + code, width: 260, height: 260 }); }
-        msg.textContent = 'يتغير الرمز تلقائياً';
+        if (code !== last) { last = code; body.innerHTML = ''; new QRCode(body, { text: location.origin + location.pathname + '#att=' + code, width: 260, height: 260 }); }
+        const rows = await fetchRange(today(), today());
+        const names = rows.filter(r => /^QR /.test(r.note || '')).map(r => '✓ ' + r.name);
+        msg.textContent = `سجّل الحضور: ${names.length}\n${names.join('، ')}`;
+        msg.style.whiteSpace = 'pre-line';
       } catch (e) { body.innerHTML = ''; last = ''; msg.textContent = why(e); }
       if (open) timer = setTimeout(tick, 3000);
     })();
+  }
+
+  const codeIn = t => (String(t).match(/(?:#att=|^ATT:)([0-9a-f]{32})/) || [])[1];
+  async function checkin(code, who, o) {
+    const msg = o.querySelector('[data-msg]');
+    msg.textContent = 'جارٍ التسجيل...';
+    try {
+      let device = localStorage.getItem('att_device');
+      if (!device) { device = Date.now() + '-' + Math.random().toString(36).slice(2); localStorage.setItem('att_device', device); }
+      await rpc('att_checkin', { p_code: code, p_user: who.id, p_name: who.name, p_device: device });
+      o.querySelector('[data-body]').innerHTML = '';
+      msg.innerHTML = `<span style="display:block;font-size:1.5rem;font-weight:700;color:#0b3438">تم تسجيل الحضور</span><span style="display:block">${esc(who.name)}</span><span style="display:block;margin-top:.5rem;font-size:1.1rem">وفقكم الله لما يحب ويرضى</span>`;
+    } catch (e) { msg.textContent = why(e); }
+  }
+  let pending = codeIn(location.hash);
+  if (pending) history.replaceState(null, '', location.pathname + location.search);
+  function usePending(who) {
+    const code = pending; pending = null;
+    checkin(code, who, overlay('تسجيل الحضور', () => {}));
   }
 
   function scan() {
@@ -68,15 +94,10 @@
     const msg = o.querySelector('[data-msg]');
     camera = new Html5Qrcode('att-reader');
     starting = camera.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, async text => {
-      if (done || !text.startsWith('ATT:')) return;
+      const code = codeIn(text);
+      if (done || !code) return;
       stop();
-      try {
-        let device = localStorage.getItem('att_device');
-        if (!device) { device = Date.now() + '-' + Math.random().toString(36).slice(2); localStorage.setItem('att_device', device); }
-        const res = await rpc('att_checkin', { p_code: text.slice(4), p_user: currentUser.id, p_name: currentUser.name, p_device: device });
-        o.querySelector('[data-body]').innerHTML = '';
-        msg.innerHTML = `<span style="display:block;font-size:1.5rem;font-weight:700;color:#0b3438">تم تسجيل الحضور</span><span style="display:block;margin-top:.5rem;font-size:1.1rem">وفقكم الله لما يحب ويرضى</span>`;
-      } catch (e) { msg.textContent = why(e); }
+      checkin(code, { id: currentUser.id, name: label(currentUser) }, o);
     });
     starting.catch(() => { msg.textContent = 'تعذّر فتح الكاميرا. اسمح للموقع باستخدامها'; });
   }
@@ -111,13 +132,18 @@
     const list = staff();
     $('att-sum').textContent = '';
     if (message || !list.length) { box.innerHTML = `<p class="glass-card p-6 text-sm">${message || 'لا يوجد موظفون. أضفهم من صفحة حسابات الكادر.'}</p>`; return; }
-    box.innerHTML = `<div class="glass-card divide-y divide-slate-100">${list.map(u => { const m = marks[u.id] || {}; return `
+    box.innerHTML = `<div class="glass-card divide-y divide-slate-100">${list.slice().sort((a, b) => unitName(a).localeCompare(unitName(b), 'ar') || Number(isMain(b, unitOf(b))) - Number(isMain(a, unitOf(a)))).map((u, i, all) => { const m = marks[u.id] || {}, d = unitOf(u), head = isMain(u, d); return `${!i || unitName(all[i - 1]) !== unitName(u) ? `<div class="px-3 py-2 bg-slate-100 font-bold text-sm text-teal-800">${esc(unitName(u))}</div>` : ''}
       <div class="p-3 flex flex-wrap items-center gap-2" data-u="${esc(u.id)}">
-        <div class="flex-1 min-w-[10rem]"><div class="font-bold text-sm">${esc(u.name)}</div><div class="text-xs text-slate-500">${esc(u.jobTitle || u.roleLabel)}</div></div>
-        <select class="${field}" aria-label="حالة ${esc(u.name)}"><option value="">غير مسجل</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${m.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        <div class="flex-1 min-w-[10rem]"><div class="font-bold text-sm">${head && !d.head ? 'لم يُكتب اسم المسؤول' : esc(label(u))}</div><div class="text-xs text-slate-500">${head ? 'المسؤول' : esc(u.jobTitle || u.roleLabel || 'موظف')}</div>${head ? `<button type="button" data-name="${esc(d.id)}" class="text-xs font-bold text-teal-700">كتابة اسم المسؤول</button>` : ''}</div>
+        <select class="${field}" aria-label="حالة ${esc(label(u))}"><option value="">غير مسجل</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${m.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
         <input class="${field}" maxlength="200" placeholder="ملاحظة" value="${esc(m.note)}">
         <button type="button" data-reset class="text-xs font-bold text-teal-700">فك ربط الهاتف</button>
       </div>`; }).join('')}</div>`;
+    box.querySelectorAll('[data-name]').forEach(b => b.onclick = () => {
+      const d = state.divisions.find(x => String(x.id) === b.dataset.name);
+      const name = (prompt('اسم مسؤول ' + d.name, d.head || '') || '').trim();
+      if (name) { d.head = name; saveState(); table(); }
+    });
     box.querySelectorAll('[data-u]').forEach(row => {
       const id = row.dataset.u, sel = row.querySelector('select'), note = row.querySelector('input');
       row.querySelector('[data-reset]').onclick = async () => {
@@ -131,7 +157,7 @@
 
   async function save() {
     if (!ready || !allowed()) return;
-    const rows = staff().filter(u => (marks[u.id] || {}).status).map(u => ({ day, user_id: u.id, name: u.name, status: marks[u.id].status, note: marks[u.id].note.trim(), recorded_by: currentUser.name }));
+    const rows = staff().filter(u => (marks[u.id] || {}).status).map(u => ({ day, user_id: u.id, name: label(u), status: marks[u.id].status, note: marks[u.id].note.trim(), recorded_by: currentUser.name }));
     if (!rows.length) return showToast('حدد حالة موظف واحد على الأقل', 'warning');
     if (!pin) return showToast('أدخل رمز وحدة المتابعة أولاً', 'warning');
     try { await rpc('att_save', { p_pin: pin, p_rows: rows }); } catch (e) { return showToast(why(e), 'error'); }
@@ -208,6 +234,11 @@
       $('att-scan').onclick = scan;
       return;
     }
+    if (canScan()) {
+      const who = { id: currentUser.id, name: label(currentUser) };
+      localStorage.setItem('att_user', JSON.stringify(who));
+      if (pending) usePending(who);
+    }
     if (canScan() && activeTab !== TAB) {
       $('main-content').insertAdjacentHTML('afterbegin', '<button id="att-go" class="w-full mb-4 py-4 rounded-xl bg-[#0f2942] text-white font-bold">تسجيل حضوري (مسح الرمز)</button>');
       $('att-go').onclick = () => { activeTab = 'checkin'; renderSidebar(); renderCurrentTab(); };
@@ -216,7 +247,13 @@
     destroyCharts();
     $('header-actions').innerHTML = '';
     $('page-title').textContent = 'الحضور والغياب';
-    $('page-subtitle').textContent = 'وحدة المتابعة: السجل اليومي لموظفي القسم (إصدار 10.8)';
+    $('page-subtitle').textContent = 'وحدة المتابعة: السجل اليومي لموظفي القسم (إصدار 10.9)';
     render(); lucide.createIcons();
   };
+  if (pending) {
+    let who = null;
+    try { who = JSON.parse(localStorage.getItem('att_user')); } catch (e) {}
+    if (who && who.id) usePending(who);
+    else showToast('سجّل الدخول بحسابك مرة واحدة ليُسجَّل حضورك', 'warning');
+  }
 })();
