@@ -204,6 +204,10 @@
       $('att-scan').onclick = scan;
       return;
     }
+    if (canScan() && activeTab !== TAB) {
+      $('main-content').insertAdjacentHTML('afterbegin', '<button id="att-go" class="w-full mb-4 py-4 rounded-xl bg-[#0f2942] text-white font-bold">تسجيل حضوري (مسح الرمز)</button>');
+      $('att-go').onclick = () => { activeTab = 'checkin'; renderSidebar(); renderCurrentTab(); };
+    }
     if (activeTab !== TAB || !allowed()) return;
     destroyCharts();
     $('header-actions').innerHTML = '';
