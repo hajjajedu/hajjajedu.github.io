@@ -838,6 +838,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       renderCurrentTab();
       updateNotifBadges();
       if (typeof v85UpdateBottomNav === 'function') v85UpdateBottomNav();
+      if (typeof window.onAttendanceUserLogin === 'function') window.onAttendanceUserLogin(user);
       showToast(`أهلاً بك، ${user.name}`, 'info');
       if (user.role === 'manager' && !user.mustChangePassword) {
         setTimeout(() => maybePromptWeeklyBackup(), 600);
@@ -1694,7 +1695,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         renderOpsSchoolProfileView(mainEl);
       } else if (activeTab === 'attendance') {
         titleEl.textContent = 'الحضور والغياب';
-        subEl.textContent = 'وحدة المتابعة: السجل اليومي لموظفي ديوان القسم والـ QR (إصدار 11.0)';
+        subEl.textContent = 'وحدة المتابعة: السجل اليومي لموظفي ديوان القسم والـ QR (إصدار 11.1)';
         if (typeof renderAttendanceView === 'function') renderAttendanceView(mainEl);
       } else if (activeTab === 'checkin') {
         titleEl.textContent = 'تسجيل حضوري';
@@ -7265,6 +7266,10 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
     }
 
     function _handleQrVerifySuccess(rawText) {
+      if (typeof window.handleAttendanceQrText === 'function' && window.handleAttendanceQrText(rawText)) {
+        stopQrScanner().finally(() => closeModal());
+        return;
+      }
       const code = extractQrVerifyCode(rawText);
       if (!code) {
         showToast('تعذر قراءة رقم الكتاب من الكود', 'error');

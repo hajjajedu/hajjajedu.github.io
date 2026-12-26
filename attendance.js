@@ -117,7 +117,7 @@
         if (code !== last) {
           last = code;
           body.innerHTML = '';
-          new QRCode(body, { text: location.origin + location.pathname + '#att=' + code, width: 250, height: 250 });
+          new QRCode(body, { text: location.origin + location.pathname + '#att=' + code, width: 250, height: 250, correctLevel: (QRCode.CorrectLevel ? QRCode.CorrectLevel.M : 0) });
         }
         const rows = await fetchRange(today(), today());
         if (!open) return;
@@ -158,14 +158,62 @@
     }
   }
 
-  let pending = codeIn(location.hash);
-  if (pending) history.replaceState(null, '', location.pathname + location.search);
+  const PENDING_KEY = 'hajjaj_att_pending';
+  const getSavedPending = () => {
+    try {
+      const raw = sessionStorage.getItem(PENDING_KEY);
+      if (!raw) return '';
+      const obj = JSON.parse(raw);
+      if (!obj || !obj.code || (Date.now() - (obj.ts || 0)) > 120000) {
+        sessionStorage.removeItem(PENDING_KEY);
+        return '';
+      }
+      return obj.code;
+    } catch (e) { return ''; }
+  };
+  const setSavedPending = (code) => {
+    try {
+      if (code) sessionStorage.setItem(PENDING_KEY, JSON.stringify({ code, ts: Date.now() }));
+      else sessionStorage.removeItem(PENDING_KEY);
+    } catch (e) {}
+  };
+
+  let pending = codeIn(location.hash) || getSavedPending();
+  if (codeIn(location.hash)) {
+    setSavedPending(pending);
+    history.replaceState(null, '', location.pathname + location.search);
+  }
 
   function usePending(who) {
-    if (!pending) return;
-    const code = pending;
+    const code = pending || getSavedPending();
+    if (!code || !who || !who.id) return;
     pending = '';
+    setSavedPending('');
     checkin(code, who, overlay('تسجيل الحضور عبر QR', () => {}));
+  }
+
+  function handleAttendanceQrText(rawText) {
+    const code = codeIn(rawText);
+    if (!code) return false;
+    if (!currentUser || !isHqAttendanceUser(currentUser)) {
+      if (typeof showToast === 'function') {
+        showToast('هذا باركود حضور ديوان القسم — سجّل الدخول بحساب موظف/شعبة أولاً', 'warning');
+      }
+      return true;
+    }
+    const who = { id: currentUser.id, name: label(currentUser) };
+    localStorage.setItem('att_user', JSON.stringify(who));
+    checkin(code, who, overlay('تسجيل الحضور عبر QR', () => {}));
+    return true;
+  }
+
+  function onAttendanceUserLogin(user) {
+    if (!user || !isHqAttendanceUser(user)) return;
+    const who = { id: user.id, name: label(user) };
+    localStorage.setItem('att_user', JSON.stringify(who));
+    if (pending || getSavedPending()) {
+      setTimeout(() => usePending(who), 150);
+    }
   }
 
   function scan() {
@@ -574,6 +622,8 @@
   window.renderAttendanceView = renderAttendanceView;
   window.renderAttendanceCheckinView = renderAttendanceCheckinView;
   window.printAttendanceA4 = printAttendanceA4;
+  window.onAttendanceUserLogin = onAttendanceUserLogin;
+  window.handleAttendanceQrText = handleAttendanceQrText;
 
   // Handle direct QR hash link if user opened app from phone camera
   if (pending) {
@@ -586,8 +636,11 @@
       }
       let who = null;
       try { who = JSON.parse(localStorage.getItem('att_user')); } catch (e) {}
-      if (who && who.id) usePending(who);
-      else if (typeof showToast === 'function') showToast('سجّل الدخول بحسابك مرة واحدة ليُسجَّل حضورك', 'warning');
+      if (who && who.id) {
+        usePending(who);
+      } else if (typeof showToast === 'function') {
+        showToast('تم قراءة رمز الحضور — سجّل الدخول الآن وسيُثبَّت حضورك تلقائياً', 'info');
+      }
     }, 300);
   }
 })();

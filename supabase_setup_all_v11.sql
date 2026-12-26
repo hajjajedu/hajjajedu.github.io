@@ -182,3 +182,5 @@ BEGIN
   PERFORM att_check_pin(p_pin);
   DELETE FROM edu_att_devices WHERE user_id = p_user;
 END $$;
+
+GRANT EXECUTE ON FUNCTION public.att_code(text), public.att_checkin(text, text, text, text), public.att_save(text, jsonb), public.att_reset_device(text, text) TO anon, authenticated;
