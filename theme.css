@@ -1,0 +1,54 @@
+/* الحلة الجديدة: حبر بترولي، نحاس، حجر فاتح، ونجمة ثمانية عباسية */
+:root{
+  --ink:#0b3438; --ink-2:#12494d; --ink-3:#06262a; --brass:#b8904a; --brass-2:#e2c68a;
+  --stone:#eef1ee; --line:#dbe2dd;
+  --navy:var(--ink); --navy-light:var(--ink-2); --gold:var(--brass);
+  --star:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' fill='none' stroke='%23e2c68a' stroke-opacity='.13'%3E%3Cpath d='M22 22h28v28H22zM36 16.2 55.8 36 36 55.8 16.2 36zM0 36h16.2M55.8 36H72M36 0v16.2M36 55.8V72'/%3E%3C/svg%3E");
+}
+@media screen{
+  body{font-family:'IBM Plex Sans Arabic','Cairo',Tahoma,sans-serif;background:var(--stone);line-height:1.65}
+  #app-view h1,#app-view h2,#login-view h1,#login-view h2{font-family:'Reem Kufi','Cairo',sans-serif;letter-spacing:0;font-weight:700}
+  :focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+
+  .bg-\[\#0f2942\]{background-color:var(--ink)!important}
+  .bg-\[\#1a3f63\],.hover\:bg-\[\#1a3f63\]:hover{background-color:var(--ink-2)!important}
+  .text-\[\#0f2942\]{color:var(--ink)!important}
+  .border-\[\#0f2942\]{border-color:var(--ink)!important}
+
+  /* الدخول */
+  #login-view{background:var(--star),radial-gradient(120% 90% at 50% 0,var(--ink-2),var(--ink-3))!important}
+  #login-view>div:first-child{border-radius:14px;border:1px solid rgba(226,198,138,.45);box-shadow:0 40px 80px -30px rgba(0,0,0,.65)}
+  #login-view>div:first-child>div:first-child{background:var(--star),var(--ink)!important;border-color:rgba(226,198,138,.3)}
+  #login-view>div:first-child>div:first-child>div:first-child{border-radius:999px 999px 14px 14px;box-shadow:0 0 0 1px var(--brass),0 0 0 9px var(--ink),0 0 0 10px rgba(226,198,138,.5);margin-bottom:2rem}
+  #login-ministry-line{color:var(--brass-2);font-size:.85rem}
+  #login-view button[type=submit]{min-height:48px}
+
+  /* الشريط الجانبي */
+  #sidebar{background:var(--star),linear-gradient(180deg,var(--ink),var(--ink-3))!important;border-left:1px solid rgba(226,198,138,.3)}
+  .nav-item{border-radius:8px!important;min-height:44px}
+  .nav-item:hover{background:rgba(255,255,255,.07)}
+  .nav-item.active{background:linear-gradient(270deg,rgba(184,144,74,.3),rgba(184,144,74,.06));border-right:3px solid var(--brass-2);color:#fff}
+
+  /* المحتوى */
+  #app-view main>header{border-bottom:1px solid var(--line);padding-bottom:1.1rem;position:relative}
+  #app-view main>header::after{content:"";position:absolute;bottom:-2px;right:0;width:72px;height:3px;background:var(--brass)}
+  .glass-card{background:#fff;border:1px solid var(--line);border-radius:12px!important;box-shadow:0 10px 24px -20px rgba(11,52,56,.45)}
+  #app-view thead th{background:#f3f6f3;color:var(--ink);font-weight:700;border-bottom:2px solid rgba(184,144,74,.55)}
+  #app-view tbody tr:hover{background:rgba(184,144,74,.07)}
+  input:not([type=checkbox]):not([type=radio]),select,textarea{border-radius:8px!important}
+  input:focus,select:focus,textarea:focus{border-color:var(--ink-2)!important;box-shadow:0 0 0 3px rgba(184,144,74,.25)!important}
+  button{transition:background-color .15s,border-color .15s,filter .15s}
+  #app-view button:hover:not(:disabled){filter:brightness(1.06)}
+  .official-letter{border-top-color:var(--ink)}
+  .v85-bottom-nav{border-top:1px solid var(--brass)!important}
+  *{scrollbar-width:thin;scrollbar-color:#9db0a8 transparent}
+
+  /* الوضع الليلي */
+  html.dark body{background:#071719!important}
+  html.dark .glass-card,html.dark .bg-white,html.dark #login-view .bg-white,html.dark .official-letter{background-color:#0e2427!important;border-color:#21434a!important}
+  html.dark .bg-slate-50,html.dark .bg-slate-100,html.dark #app-view thead th{background-color:#143034!important}
+  html.dark #app-view thead th,html.dark .text-\[\#0f2942\]{color:var(--brass-2)!important}
+  html.dark input,html.dark select,html.dark textarea{background-color:#091d1f!important;border-color:#2a5056!important}
+  html.dark #app-view main>header{border-color:#21434a}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
