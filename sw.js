@@ -1,13 +1,13 @@
-const CACHE_NAME = 'hajjaj-edu-v9-5';
+const CACHE_NAME = 'hajjaj-edu-v9-6';
 const APP_SHELL = [
   './',
   './index.html',
-  './app.css?v=9.5',
-  './ops_sync.js?v=9.5',
-  './app.js?v=9.5',
-  './ops.js?v=9.5',
-  './inventory.js?v=9.5',
-  './registry.js?v=9.5',
+  './app.css?v=9.6',
+  './ops_sync.js?v=9.6',
+  './app.js?v=9.6',
+  './ops.js?v=9.6',
+  './inventory.js?v=9.6',
+  './registry.js?v=9.6',
   './manifest.json',
   './favicon.png',
   './icon-192.png',
