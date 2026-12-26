@@ -691,11 +691,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           notifs.push({ title: `مُنجز من الشعبة: كتاب ${l.bookNo}`, desc: `${l.toName} رفعت الموقف النهائي`, type: 'success', letterId: l.id });
         });
       } else if (currentUser.role === 'division') {
-        state.letters.filter(l => l.direction === 'incoming' && l.toEntityId === currentUser.entityId && ['endorsed_waiting_original', 'in_progress'].includes(l.status)).forEach(l => {
+        state.letters.filter(l => l.direction === 'incoming' && letterMatchesEntity(l, currentUser.entityId) && ['endorsed_waiting_original', 'in_progress'].includes(l.status)).forEach(l => {
           notifs.push({ title: `مهمة محالة: كتاب ${l.bookNo}`, desc: l.subject, type: 'info', letterId: l.id });
         });
       } else if (currentUser.role === 'school') {
-        state.letters.filter(l => l.direction === 'outgoing' && l.toEntityId === currentUser.entityId && !l.schoolAcknowledged).forEach(l => {
+        state.letters.filter(l => l.direction === 'outgoing' && letterMatchesEntity(l, currentUser.entityId) && !l.schoolAcknowledged).forEach(l => {
           notifs.push({ title: `كتاب رسمي جديد: صادر ${l.bookNo}`, desc: l.subject, type: 'info', letterId: l.id });
         });
         state.letters.filter(l => l.direction === 'incoming' && l.fromEntityId === currentUser.entityId && l.status === 'returned').forEach(l => {
@@ -875,7 +875,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       { id: 'ops_leaves', label: 'إدارة الغيابات والإجازات', shortLabel: 'الإجازات', icon: 'calendar-off', defaultOn: false },
       { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', shortLabel: 'ملف مدرسة', icon: 'building', defaultOn: false },
       { id: 'ops_stats', label: 'بوابة الإحصاءات والامتحانات', shortLabel: 'الإحصاءات', icon: 'bar-chart-3', defaultOn: false },
-      { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', shortLabel: 'التجهيزات', icon: 'package', defaultOn: false }
+      { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', shortLabel: 'التجهيزات', icon: 'package', defaultOn: false },
+      { id: 'ops_registry', label: 'وحدة الصادر والوارد والأرشفة', shortLabel: 'الأرشفة', icon: 'archive', defaultOn: false }
     ];
 
     function getDefaultTabVisibleForDivision(tabId, entityId) {
@@ -886,6 +887,12 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const div = (state.divisions || []).find(d => d.id === entityId);
         if (div && /الابنية|الأبنية|ابنية|أبنية/.test(String(div.name || ''))) return true;
         if (!entityId && typeof isBuildingsUnitUser === 'function' && isBuildingsUnitUser()) return true;
+        return false;
+      }
+      if (tabId === 'ops_registry') {
+        const div = (state.divisions || []).find(d => d.id === entityId);
+        if (div && /صادر|وارد|الصادر|الوارد|أرشفة|ارشفة|الأرشفة|قلم/.test(String(div.name || ''))) return true;
+        if (!entityId && typeof isRegistryUnitUser === 'function' && isRegistryUnitUser()) return true;
         return false;
       }
       if (tabId === 'ops_inventory') {
@@ -1093,8 +1100,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       if (!newOnes.length) return;
       const relevant = newOnes.filter(l => {
         if (currentUser.role === 'manager') return l.direction === 'incoming';
-        if (currentUser.role === 'division') return l.toEntityId === currentUser.entityId;
-        if (currentUser.role === 'school') return l.direction === 'outgoing' && (l.toEntityId === currentUser.entityId || l.toEntityId === 'ALL' || l.toName === currentUser.name);
+        if (currentUser.role === 'division') return letterMatchesEntity(l, currentUser.entityId);
+        if (currentUser.role === 'school') return l.direction === 'outgoing' && (letterMatchesEntity(l, currentUser.entityId) || l.toEntityId === 'ALL' || l.toName === currentUser.name);
         return false;
       });
       if (!relevant.length) return;
@@ -1270,6 +1277,13 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       if (window.lucide) lucide.createIcons();
     }
 
+    function letterMatchesEntity(l, entityId) {
+      if (!l || !entityId) return false;
+      if (l.toEntityId === entityId) return true;
+      if (Array.isArray(l.toEntityIds) && l.toEntityIds.includes(entityId)) return true;
+      return false;
+    }
+
     function getNavItems() {
       if (!currentUser) return [];
       const pendingCount = state.letters.filter(l => l.direction === 'incoming' && l.status === 'pending_endorsement').length;
@@ -1291,6 +1305,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', icon: 'building' },
           { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' },
           { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', icon: 'package' },
+          { id: 'ops_registry', label: 'الصادر والوارد والأرشفة', icon: 'archive' },
           { id: 'portals', label: 'بوابات التواصل والتعميمات', icon: 'messages-square' },
           ...(hasPerm('canManageEntities') ? [{ id: 'divisions', label: 'بوابة الوحدات والشُعب واليوزرات', icon: 'building-2' }] : []),
           ...(hasPerm('canManageEntities') ? [{ id: 'schools', label: 'بوابة المدارس واليوزرات', icon: 'school' },
@@ -1301,7 +1316,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         ];
       }
       if (currentUser.role === 'division') {
-        const divOpen = state.letters.filter(l => l.direction === 'incoming' && l.toEntityId === currentUser.entityId && ['endorsed_waiting_original', 'in_progress'].includes(l.status)).length;
+        const divOpen = state.letters.filter(l => l.direction === 'incoming' && letterMatchesEntity(l, currentUser.entityId) && ['endorsed_waiting_original', 'in_progress'].includes(l.status)).length;
         const staffPending = state.users.filter(u => u.pendingApproval).length + (state.passwordResetRequests || []).filter(r => r.status === 'pending').length;
         const divNavCatalog = [
           { id: 'dashboard', label: 'ملخص الشعبة / الوحدة', icon: 'layout-dashboard' },
@@ -1324,7 +1339,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'ops_leaves', label: 'الغيابات والإجازات', icon: 'calendar-off' },
           { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', icon: 'building' },
           { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' },
-          { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', icon: 'package' }
+          { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', icon: 'package' },
+          { id: 'ops_registry', label: 'الصادر والوارد والأرشفة', icon: 'archive' }
         ];
         return divNavCatalog.filter(it => isTabVisibleForDivision(it.id, currentUser.entityId));
       }
@@ -1340,7 +1356,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         ];
         return staffNavCatalog.filter(it => isTabVisibleForStaff(it.id));
       }
-      const unack = state.letters.filter(l => l.direction === 'outgoing' && (l.toEntityId === currentUser.entityId || l.toEntityId === 'ALL' || (currentUser.name && l.toName === currentUser.name)) && !l.schoolAcknowledged).length;
+      const unack = state.letters.filter(l => l.direction === 'outgoing' && (letterMatchesEntity(l, currentUser.entityId) || l.toEntityId === 'ALL' || (currentUser.name && l.toName === currentUser.name)) && !l.schoolAcknowledged).length;
       const returned = state.letters.filter(l => l.direction === 'incoming' && l.fromEntityId === currentUser.entityId && l.status === 'returned').length;
       const schoolNavCatalog = [
         { id: 'school_inbox', label: 'وارد وصادر المدرسة', icon: 'mail-open', badge: unack + returned },
@@ -1661,6 +1677,10 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         titleEl.textContent = 'ملف المدرسة الشامل';
         subEl.textContent = 'عرض موحد لكل بيانات المدرسة وملاكها وصيانتها وكتبها وزيارات المشرفين';
         renderOpsSchoolProfileView(mainEl);
+      } else if (activeTab === 'ops_registry') {
+        titleEl.textContent = 'بوابة وحدة الصادر والوارد والأرشفة';
+        subEl.textContent = 'إدارة وتوجيه الكتب المهمّشة من مدير القسم والأرشفة المركزية برقم الإضبارة ومكان الحفظ';
+        renderRegistryPortalView(mainEl);
       } else if (activeTab === 'ops_inventory') {
         titleEl.textContent = 'تجهيزات ومخزن قسم تربية الحجاج';
         subEl.textContent = 'إدارة المخزن الرئيسي، سندات الصرف والتوزيع بوصل رسمي A4، طلبات المدارس، وتقارير الجرد';
@@ -1704,7 +1724,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
     function renderDashboard(container) {
       const relevantIncoming = currentUser.role === 'division'
-        ? state.letters.filter(l => l.direction === 'incoming' && l.toEntityId === currentUser.entityId)
+        ? state.letters.filter(l => l.direction === 'incoming' && letterMatchesEntity(l, currentUser.entityId))
         : state.letters.filter(l => l.direction === 'incoming');
       const outgoing = state.letters.filter(l => l.direction === 'outgoing');
       const pending = relevantIncoming.filter(l => l.status === 'pending_endorsement');
@@ -1916,7 +1936,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       if (window.__archiveYearFilter && window.__archiveYearFilter !== 'all') {
         list = list.filter(l => String(l.bookDate || '').startsWith(window.__archiveYearFilter));
       }
-      if (currentUser.role === 'division') list = list.filter(l => l.toEntityId === currentUser.entityId);
+      if (currentUser.role === 'division') list = list.filter(l => letterMatchesEntity(l, currentUser.entityId));
       if (filterStatus !== 'all') list = list.filter(l => l.status === filterStatus);
       if (filterPriority !== 'all') list = list.filter(l => l.priority === filterPriority);
       if (filterDivision !== 'all' && currentUser.role === 'manager') list = list.filter(l => l.toEntityId === filterDivision);
@@ -2074,6 +2094,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               </div>
               <div class="flex flex-wrap items-center gap-2 shrink-0">
                 ${(currentUser && (currentUser.role === 'manager' || hasPerm('canIssueLetters'))) ? `
+                  <button onclick="if(typeof openArchiveLetterModal==='function')openArchiveLetterModal('${l.id}')" class="px-3 py-2 rounded-xl bg-[#0f2942] hover:bg-[#1a3f63] text-white text-xs font-bold flex items-center gap-1">
+                    <i data-lucide="archive" class="w-3.5 h-3.5"></i><span>أرشفة وحفظ</span>
+                  </button>
                   <button onclick="openEditLetterModal('${l.id}')" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1">
                     <i data-lucide="pencil" class="w-3.5 h-3.5"></i><span>تعديل</span>
                   </button>
@@ -2785,7 +2808,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
     }
 
     function renderSchoolInbox(container) {
-      const list = state.letters.filter(l => l.direction === 'outgoing' && (l.toEntityId === currentUser.entityId || l.toEntityId === 'ALL' || (currentUser.name && l.toName === currentUser.name)));
+      const list = state.letters.filter(l => l.direction === 'outgoing' && (letterMatchesEntity(l, currentUser.entityId) || l.toEntityId === 'ALL' || (currentUser.name && l.toName === currentUser.name)));
       const mySent = state.letters.filter(l => l.direction === 'incoming' && l.fromEntityId === currentUser.entityId);
       const returnedCount = mySent.filter(l => l.status === 'returned').length;
       container.innerHTML = `
@@ -3125,7 +3148,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               <tbody class="divide-y divide-slate-100">
                 ${(() => {
                   const allDivs = state.divisions || [];
-                  if (allDivs.length === 0) return '<tr><td colspan="22" class="text-center py-6 text-slate-400">لا توجد شُعب أو وحدات مضافة بعد.</td></tr>';
+                  if (allDivs.length === 0) return '<tr><td colspan="23" class="text-center py-6 text-slate-400">لا توجد شُعب أو وحدات مضافة بعد.</td></tr>';
                   const mainDivs = allDivs.filter(d => getDivKind(d) === 'شعبة' && !d.parentDivisionId);
                   const ordered = [];
                   mainDivs.forEach(d => {
@@ -5340,8 +5363,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       return (state.letters || []).filter(l => {
         if (!canViewLetter(l)) return false;
         if (currentUser.role === 'manager' || currentUser.role === 'deputy' || currentUser.role === 'clerk') return true;
-        if (currentUser.role === 'division') return l.toEntityId === currentUser.entityId || l.fromEntityId === currentUser.entityId;
-        return l.fromEntityId === currentUser.entityId || l.toEntityId === currentUser.entityId || l.fromName === currentUser.name;
+        if (currentUser.role === 'division') return letterMatchesEntity(l, currentUser.entityId) || l.fromEntityId === currentUser.entityId;
+        return l.fromEntityId === currentUser.entityId || letterMatchesEntity(l, currentUser.entityId) || l.fromName === currentUser.name;
       });
     }
 
