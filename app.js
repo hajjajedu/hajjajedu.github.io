@@ -1358,6 +1358,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
     }
 
     function renderSidebar() {
+      if (typeof v85UpdateBottomNav === 'function') v85UpdateBottomNav();
       const nav = document.getElementById('sidebar-nav');
       const items = getNavItems();
       if (!items.some(x => x.id === 'ratibi')) {
@@ -1476,6 +1477,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
 
     function renderCurrentTab() {
       destroyCharts();
+      if (typeof v85UpdateBottomNav === 'function') v85UpdateBottomNav();
       updateNotifBadges();
       const delBanner = document.getElementById('delegation-banner');
       if (state.delegation && state.delegation.active && currentUser && currentUser.role !== 'school') {
@@ -8755,7 +8757,7 @@ function v85UpdateBottomNav() {
   if (!currentUser) { bar.classList.add('hidden'); return; }
   bar.classList.remove('hidden');
   const isHome = ['dashboard', 'school_inbox', 'staff_home'].includes(activeTab);
-  const isMail = ['incoming', 'outgoing', 'school_upload', 'school_inbox'].includes(activeTab) && !isHome;
+  const isMail = ['incoming', 'outgoing', 'school_upload'].includes(activeTab);
   const isTrk = activeTab === 'tracker';
   bar.querySelectorAll('.v85-bnav-btn').forEach(b => b.classList.remove('active'));
   if (isHome) bar.querySelector('[data-btab="home"]')?.classList.add('active');
