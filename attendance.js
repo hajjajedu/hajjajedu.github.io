@@ -12,7 +12,8 @@
   };
   const allowed = () => currentUser && (['manager', 'deputy'].includes(currentUser.role) || isFollowUp());
   const atSchool = u => /مدرسة|ابتدائية|متوسطة|[إا]عدادية|ثانوية|روضة/.test(u.workplace || '') || (state.schools || []).some(x => x.name && x.name === u.workplace);
-  const isHq = u => ['division', 'clerk', 'deputy'].includes(u.role) || (u.role === 'staff' && !atSchool(u));
+  const inUnit = u => state.divisions.some(d => d.id === u.entityId || (d.name && d.name === u.workplace)) || /شعبة|وحدة|القسم|الديوان/.test(u.workplace || '');
+  const isHq = u => u.role !== 'school' && u.role !== 'manager' && (['division', 'clerk', 'deputy'].includes(u.role) || inUnit(u) || (u.role === 'staff' && !atSchool(u)));
   const staff = () => state.users.filter(u => isHq(u) && u.active !== false && (place === 'all' || (u.workplace || '') === place));
   const api = () => SUPABASE_URL + '/rest/v1/edu_attendance';
   let day = today(), place = 'all', marks = {}, ready = false, ticket = 0;
@@ -73,7 +74,8 @@
         let device = localStorage.getItem('att_device');
         if (!device) { device = Date.now() + '-' + Math.random().toString(36).slice(2); localStorage.setItem('att_device', device); }
         const res = await rpc('att_checkin', { p_code: text.slice(4), p_user: currentUser.id, p_name: currentUser.name, p_device: device });
-        msg.textContent = res === 'exists' ? 'حضورك مسجل مسبقاً لهذا اليوم' : `تم تسجيل حضورك: ${STATUS[res]}`;
+        o.querySelector('[data-body]').innerHTML = '';
+        msg.innerHTML = `<span style="display:block;font-size:1.5rem;font-weight:700;color:#0b3438">تم تسجيل الحضور</span><span style="display:block;margin-top:.5rem;font-size:1.1rem">وفقكم الله لما يحب ويرضى</span>`;
       } catch (e) { msg.textContent = why(e); }
     });
     starting.catch(() => { msg.textContent = 'تعذّر فتح الكاميرا. اسمح للموقع باستخدامها'; });
@@ -214,7 +216,7 @@
     destroyCharts();
     $('header-actions').innerHTML = '';
     $('page-title').textContent = 'الحضور والغياب';
-    $('page-subtitle').textContent = 'وحدة المتابعة: السجل اليومي لموظفي القسم';
+    $('page-subtitle').textContent = 'وحدة المتابعة: السجل اليومي لموظفي القسم (إصدار 10.8)';
     render(); lucide.createIcons();
   };
 })();
