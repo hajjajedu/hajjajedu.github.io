@@ -11,7 +11,9 @@
     return currentUser.role === 'division' && /متابعة/.test(`${d ? d.name : ''} ${currentUser.name || ''} ${currentUser.roleLabel || ''}`);
   };
   const allowed = () => currentUser && (['manager', 'deputy'].includes(currentUser.role) || isFollowUp());
-  const staff = () => state.users.filter(u => ['staff', 'clerk', 'deputy'].includes(u.role) && u.active !== false && (place === 'all' || (u.workplace || '') === place));
+  const atSchool = u => /مدرسة|ابتدائية|متوسطة|[إا]عدادية|ثانوية|روضة/.test(u.workplace || '') || (state.schools || []).some(x => x.name && x.name === u.workplace);
+  const isHq = u => ['division', 'clerk', 'deputy'].includes(u.role) || (u.role === 'staff' && !atSchool(u));
+  const staff = () => state.users.filter(u => isHq(u) && u.active !== false && (place === 'all' || (u.workplace || '') === place));
   const api = () => SUPABASE_URL + '/rest/v1/edu_attendance';
   let day = today(), place = 'all', marks = {}, ready = false, ticket = 0;
   const field = 'px-3 py-2 border border-slate-300 text-sm bg-white';
@@ -155,7 +157,7 @@
   function render() {
     const host = $('main-content');
     if (!allowed()) { host.innerHTML = ''; return; }
-    const places = [...new Set(state.users.filter(u => ['staff', 'clerk', 'deputy'].includes(u.role)).map(u => u.workplace).filter(Boolean))];
+    const places = [...new Set(state.users.filter(isHq).map(u => u.workplace).filter(Boolean))];
     host.innerHTML = `<div class="space-y-4">
       <div class="flex flex-wrap gap-2">
         <input id="att-pin" type="password" autocomplete="off" class="${field}" placeholder="رمز وحدة المتابعة" value="${esc(pin)}">
@@ -184,7 +186,7 @@
     if (allowed() && !r.some(x => x.id === TAB)) r.splice(1, 0, { id: TAB, label: 'الحضور والغياب', icon: 'user-check' });
     return r;
   };
-  const canScan = () => currentUser && ['staff', 'clerk', 'deputy'].includes(currentUser.role);
+  const canScan = () => currentUser && isHq(currentUser);
   if (typeof V9_SIDEBAR_GROUPS !== 'undefined') V9_SIDEBAR_GROUPS.find(g => g.key === 'operations').ids.unshift('checkin');
   const nav2 = getNavItems;
   getNavItems = function () {
