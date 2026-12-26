@@ -1286,11 +1286,6 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'staff_accounts', label: 'المعلمين والمدرسين والموظفين', icon: 'users', badge: state.users.filter(u => u.pendingApproval).length + (state.passwordResetRequests || []).filter(r => r.status === 'pending').length }] : []),
           ...(currentUser.role === 'manager' ? [{ id: 'permissions', label: 'الصلاحيات والتفويض', icon: 'shield-alert' }] : []),
           { id: 'audit', label: 'سجل الرقابة وتقييم الأداء', icon: 'history' },
-          { id: 'ops_staffing', label: 'ملاك المدارس والفائض والشاغر', icon: 'users-round' },
-          { id: 'ops_maintenance', label: 'صيانة وأبنية المدارس', icon: 'wrench' },
-          { id: 'ops_leaves', label: 'الغيابات والإجازات', icon: 'calendar-off' },
-          { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', icon: 'building' },
-          { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' },
           ...(currentUser.role === 'manager' ? [{ id: 'settings', label: 'الإعدادات والنسخ الاحتياطي', icon: 'settings' }] : [])
         ];
       }
@@ -1312,7 +1307,12 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'divisions', label: 'بوابة الوحدات والشُعب واليوزرات', icon: 'building-2' },
           { id: 'schools', label: 'بوابة المدارس واليوزرات', icon: 'school' },
           { id: 'staff_accounts', label: 'المعلمين والمدرسين والموظفين', icon: 'users', badge: staffPending },
-          { id: 'audit', label: 'سجل الرقابة وتقييم الأداء', icon: 'history' }
+          { id: 'audit', label: 'سجل الرقابة وتقييم الأداء', icon: 'history' },
+          { id: 'ops_staffing', label: 'ملاك المدارس والفائض والشاغر', icon: 'users-round' },
+          { id: 'ops_maintenance', label: 'صيانة وأبنية المدارس', icon: 'wrench' },
+          { id: 'ops_leaves', label: 'الغيابات والإجازات', icon: 'calendar-off' },
+          { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', icon: 'building' },
+          { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' }
         ];
         return divNavCatalog.filter(it => isTabVisibleForDivision(it.id, currentUser.entityId));
       }
