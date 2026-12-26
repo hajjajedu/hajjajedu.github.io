@@ -24,7 +24,7 @@
   
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <link rel="stylesheet" href="./app.css?v=8.4" />
+  <link rel="stylesheet" href="./app.css?v=8.5" />
 </head>
 <body class="min-h-screen antialiased">
 
@@ -274,8 +274,25 @@
     </div>
   </div>
 
-  <script src="./app.js?v=8.4"></script>
-  <script src="./ops.js?v=8.4"></script>
-  <script src="./inventory.js?v=8.4"></script>
+  
+  <!-- V8.5 Mobile Bottom Navigation Bar -->
+  <nav id="v85-bottom-nav" class="v85-bottom-nav hidden no-print" aria-label="التنقل السريع للجوال">
+    <button type="button" class="v85-bnav-btn" data-btab="home" onclick="v85GoQuick('home')">
+      <i data-lucide="home" class="w-5 h-5"></i><span>الرئيسية</span>
+    </button>
+    <button type="button" class="v85-bnav-btn" data-btab="mail" onclick="v85GoQuick('mail')">
+      <i data-lucide="inbox" class="w-5 h-5"></i><span>البريد</span>
+    </button>
+    <button type="button" class="v85-bnav-btn" data-btab="tracker" onclick="v85GoQuick('tracker')">
+      <i data-lucide="git-commit-horizontal" class="w-5 h-5"></i><span>تتبع كتابي</span>
+    </button>
+    <button type="button" class="v85-bnav-btn" data-btab="menu" onclick="if(typeof openMobileSidebar==='function')openMobileSidebar();">
+      <i data-lucide="menu" class="w-5 h-5"></i><span>القائمة</span>
+    </button>
+  </nav>
+
+  <script src="./app.js?v=8.5"></script>
+  <script src="./ops.js?v=8.5"></script>
+  <script src="./inventory.js?v=8.5"></script>
 </body>
 </html>

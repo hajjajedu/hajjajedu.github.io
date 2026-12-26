@@ -836,6 +836,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       renderSidebar();
       renderCurrentTab();
       updateNotifBadges();
+      if (typeof v85UpdateBottomNav === 'function') v85UpdateBottomNav();
       showToast(`أهلاً بك، ${user.name}`, 'info');
       if (user.role === 'manager' && !user.mustChangePassword) {
         setTimeout(() => maybePromptWeeklyBackup(), 600);
@@ -848,6 +849,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       document.getElementById('login-view').classList.remove('hidden');
       document.getElementById('login-password').value = '';
       renderQuickLogins();
+      if (typeof v85UpdateBottomNav === 'function') v85UpdateBottomNav();
       if (window.lucide) lucide.createIcons();
     }
 
@@ -8746,4 +8748,39 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       try { initCloudSync(); } catch (e) {}
     })();
 
-  
+// === V8.5: التنقل السريع للجوال ووضع العرض الكامل ===
+function v85UpdateBottomNav() {
+  const bar = document.getElementById('v85-bottom-nav');
+  if (!bar) return;
+  if (!currentUser) { bar.classList.add('hidden'); return; }
+  bar.classList.remove('hidden');
+  const isHome = ['dashboard', 'school_inbox', 'staff_home'].includes(activeTab);
+  const isMail = ['incoming', 'outgoing', 'school_upload', 'school_inbox'].includes(activeTab) && !isHome;
+  const isTrk = activeTab === 'tracker';
+  bar.querySelectorAll('.v85-bnav-btn').forEach(b => b.classList.remove('active'));
+  if (isHome) bar.querySelector('[data-btab="home"]')?.classList.add('active');
+  else if (isMail) bar.querySelector('[data-btab="mail"]')?.classList.add('active');
+  else if (isTrk) bar.querySelector('[data-btab="tracker"]')?.classList.add('active');
+}
+
+function v85GoQuick(key) {
+  if (!currentUser) return;
+  if (key === 'home') {
+    activeTab = currentUser.role === 'school' ? 'school_inbox' : (['teacher', 'instructor', 'staff'].includes(currentUser.role) ? 'staff_home' : 'dashboard');
+  } else if (key === 'mail') {
+    activeTab = currentUser.role === 'school' ? 'school_upload' : (['teacher', 'instructor', 'staff'].includes(currentUser.role) ? 'school_upload' : 'incoming');
+  } else if (key === 'tracker') {
+    activeTab = 'tracker';
+  }
+  if (typeof renderSidebar === 'function') renderSidebar();
+  if (typeof renderCurrentTab === 'function') renderCurrentTab();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function v85ToggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+}
