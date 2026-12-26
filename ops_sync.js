@@ -61,7 +61,7 @@ const V9_SIDEBAR_GROUPS = [
     key: 'operations',
     label: 'المدارس والعمليات',
     icon: 'school',
-    ids: ['ops_staffing', 'ops_maintenance', 'ops_leaves', 'ops_school_profile', 'ops_stats', 'v7_map', 'v7_visits']
+    ids: ['attendance', 'checkin', 'ops_staffing', 'ops_maintenance', 'ops_leaves', 'ops_school_profile', 'ops_stats', 'v7_map', 'v7_visits']
   },
   {
     key: 'resources',

@@ -877,7 +877,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', shortLabel: 'ملف مدرسة', icon: 'building', defaultOn: false },
       { id: 'ops_stats', label: 'بوابة الإحصاءات والامتحانات', shortLabel: 'الإحصاءات', icon: 'bar-chart-3', defaultOn: false },
       { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', shortLabel: 'التجهيزات', icon: 'package', defaultOn: false },
-      { id: 'ops_registry', label: 'وحدة الصادر والوارد والأرشفة', shortLabel: 'الأرشفة', icon: 'archive', defaultOn: false }
+      { id: 'ops_registry', label: 'وحدة الصادر والوارد والأرشفة', shortLabel: 'الأرشفة', icon: 'archive', defaultOn: false },
+      { id: 'attendance', label: 'الحضور والغياب (وحدة المتابعة)', shortLabel: 'الحضور', icon: 'user-check', defaultOn: false },
+      { id: 'checkin', label: 'تسجيل حضوري (QR)', shortLabel: 'حضوري', icon: 'scan-line', defaultOn: true }
     ];
 
     function getDefaultTabVisibleForDivision(tabId, entityId) {
@@ -900,6 +902,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const div = (state.divisions || []).find(d => d.id === entityId);
         if (div && /تجهيز|التجهيز|مخزن|المخزن|مخازن/.test(String(div.name || ''))) return true;
         if (!entityId && typeof isSupplyUnitUser === 'function' && isSupplyUnitUser()) return true;
+        return false;
+      }
+      if (tabId === 'attendance') {
+        const div = (state.divisions || []).find(d => d.id === entityId);
+        if (div && /متابعة/.test(String(div.name || ''))) return true;
         return false;
       }
       if (tabId === 'audit') {
@@ -985,7 +992,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       { id: 'tracker', label: 'وين وصل كتابي؟', shortLabel: 'التتبع', icon: 'git-commit-horizontal', defaultOn: true },
       { id: 'forms_library', label: 'مركز الاستمارات والضوابط', shortLabel: 'الاستمارات', icon: 'folder-open', defaultOn: true },
       { id: 'admin_calendar', label: 'التقويم الإداري', shortLabel: 'التقويم', icon: 'calendar-days', defaultOn: true },
-      { id: 'portals', label: 'التعميمات والتواصل', shortLabel: 'التواصل', icon: 'messages-square', defaultOn: true }
+      { id: 'portals', label: 'التعميمات والتواصل', shortLabel: 'التواصل', icon: 'messages-square', defaultOn: true },
+      { id: 'checkin', label: 'تسجيل حضوري (QR)', shortLabel: 'حضوري', icon: 'scan-line', defaultOn: true }
     ];
 
     function isTabVisibleForSchool(tabId) {
@@ -1307,6 +1315,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' },
           { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', icon: 'package' },
           { id: 'ops_registry', label: 'الصادر والوارد والأرشفة', icon: 'archive' },
+          { id: 'attendance', label: 'الحضور والغياب', icon: 'user-check' },
           { id: 'portals', label: 'بوابات التواصل والتعميمات', icon: 'messages-square' },
           ...(hasPerm('canManageEntities') ? [{ id: 'divisions', label: 'بوابة الوحدات والشُعب واليوزرات', icon: 'building-2' }] : []),
           ...(hasPerm('canManageEntities') ? [{ id: 'schools', label: 'بوابة المدارس واليوزرات', icon: 'school' },
@@ -1341,7 +1350,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', icon: 'building' },
           { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' },
           { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', icon: 'package' },
-          { id: 'ops_registry', label: 'الصادر والوارد والأرشفة', icon: 'archive' }
+          { id: 'ops_registry', label: 'الصادر والوارد والأرشفة', icon: 'archive' },
+          { id: 'attendance', label: 'الحضور والغياب', icon: 'user-check' },
+          { id: 'checkin', label: 'تسجيل حضوري', icon: 'scan-line' }
         ];
         return divNavCatalog.filter(it => isTabVisibleForDivision(it.id, currentUser.entityId));
       }
@@ -1353,7 +1364,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'tracker', label: 'وين وصل كتابي؟', icon: 'git-commit-horizontal' },
           { id: 'forms_library', label: 'مركز الاستمارات والضوابط', icon: 'folder-open' },
           { id: 'admin_calendar', label: 'التقويم الإداري', icon: 'calendar-days' },
-          { id: 'portals', label: 'التعميمات والتواصل', icon: 'messages-square' }
+          { id: 'portals', label: 'التعميمات والتواصل', icon: 'messages-square' },
+          ...((typeof isHqAttendanceUser === 'function' && isHqAttendanceUser(currentUser)) ? [{ id: 'checkin', label: 'تسجيل حضوري', icon: 'scan-line' }] : [])
         ];
         return staffNavCatalog.filter(it => isTabVisibleForStaff(it.id));
       }
@@ -1680,6 +1692,14 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         titleEl.textContent = 'ملف المدرسة الشامل';
         subEl.textContent = 'عرض موحد لكل بيانات المدرسة وملاكها وصيانتها وكتبها وزيارات المشرفين';
         renderOpsSchoolProfileView(mainEl);
+      } else if (activeTab === 'attendance') {
+        titleEl.textContent = 'الحضور والغياب';
+        subEl.textContent = 'وحدة المتابعة: السجل اليومي لموظفي ديوان القسم والـ QR (إصدار 11.0)';
+        if (typeof renderAttendanceView === 'function') renderAttendanceView(mainEl);
+      } else if (activeTab === 'checkin') {
+        titleEl.textContent = 'تسجيل حضوري';
+        subEl.textContent = 'امسح رمز QR المعروض في ديوان القسم لتسجيل حضورك اليومي';
+        if (typeof renderAttendanceCheckinView === 'function') renderAttendanceCheckinView(mainEl);
       } else if (activeTab === 'ops_registry') {
         titleEl.textContent = 'بوابة وحدة الصادر والوارد والأرشفة';
         subEl.textContent = 'إدارة وتوجيه الكتب المهمّشة من مدير القسم والأرشفة المركزية برقم الإضبارة ومكان الحفظ';
@@ -3152,7 +3172,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               <tbody class="divide-y divide-slate-100">
                 ${(() => {
                   const allDivs = state.divisions || [];
-                  if (allDivs.length === 0) return '<tr><td colspan="23" class="text-center py-6 text-slate-400">لا توجد شُعب أو وحدات مضافة بعد.</td></tr>';
+                  if (allDivs.length === 0) return '<tr><td colspan="25" class="text-center py-6 text-slate-400">لا توجد شُعب أو وحدات مضافة بعد.</td></tr>';
                   const mainDivs = allDivs.filter(d => getDivKind(d) === 'شعبة' && !d.parentDivisionId);
                   const ordered = [];
                   mainDivs.forEach(d => {
