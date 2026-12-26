@@ -52,6 +52,12 @@ const V9_SIDEBAR_GROUPS = [
     ids: ['incoming', 'outgoing', 'ops_registry', 'tracker', 'v7_templates', 'requests']
   },
   {
+    key: 'users_perms',
+    label: 'اليوزرات والصلاحيات والإعدادات',
+    icon: 'users',
+    ids: ['divisions', 'schools', 'staff_accounts', 'permissions', 'settings']
+  },
+  {
     key: 'operations',
     label: 'المدارس والعمليات',
     icon: 'school',
@@ -64,17 +70,19 @@ const V9_SIDEBAR_GROUPS = [
     ids: ['ops_inventory', 'forms_library', 'admin_calendar', 'portals', 'ratibi']
   },
   {
-    key: 'admin',
-    label: 'الإدارة والرقابة',
-    icon: 'shield',
-    ids: ['divisions', 'schools', 'staff_accounts', 'permissions', 'audit', 'settings']
+    key: 'audit_group',
+    label: 'الرقابة والتقييم',
+    icon: 'history',
+    ids: ['audit']
   }
 ];
 
-let v9OpenGroups = { correspondence: true, operations: false, resources: false, admin: false };
+let v9OpenGroups = { correspondence: true, users_perms: false, operations: false, resources: false, audit_group: false };
 
 function v9ToggleGroup(key) {
-  v9OpenGroups[key] = !v9OpenGroups[key];
+  const next = !v9OpenGroups[key];
+  Object.keys(v9OpenGroups).forEach(k => { v9OpenGroups[k] = false; });
+  v9OpenGroups[key] = next;
   if (typeof renderSidebar === 'function') renderSidebar();
 }
 
