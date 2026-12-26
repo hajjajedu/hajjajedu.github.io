@@ -123,14 +123,14 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       return /الابنية|الأبنية|ابنية|أبنية/.test(checkText);
     }
 
-    async function deleteSingleAuditLog(globalIdx) {
+    async function deleteSingleAuditLog(globalIdx, _confirmed = false) {
       if (!canResetAuditLog()) {
         showToast('حذف سجلات الرقابة متاح لمدير القسم ووحدة التدقيق فقط', 'error');
         return;
       }
       const entry = (state.auditLogs || [])[globalIdx];
       if (!entry) return;
-      if (!confirm(`هل تريد حذف هذا السجل؟\n(${entry.action}) — ${entry.actor}`)) return;
+      if (typeof appConfirm === 'function' && !arguments[1]) { appConfirm(`هل تريد حذف هذا السجل؟\n(${entry.action}) — ${entry.actor}`, () => deleteSingleAuditLog(globalIdx, true), 'حذف سجل رقابة'); return; }
       await sbDeleteSingleAuditLog(entry);
       state.auditLogs.splice(globalIdx, 1);
       saveState();
@@ -1381,7 +1381,9 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         items.push({ id: 'ratibi', label: 'منصة راتبي', icon: 'wallet' });
       }
       const _ratibiUrl = (state.settings.ratibiUrl || 'https://sd-ratiby.icc.edu.egov.iq').trim();
-      nav.innerHTML = items.map(it => it.id === 'ratibi' ? `
+      if (items.length > 10 && typeof renderGroupedSidebarHtml === 'function') {
+        nav.innerHTML = renderGroupedSidebarHtml(items, _ratibiUrl);
+      } else nav.innerHTML = items.map(it => it.id === 'ratibi' ? `
         <a href="${escapeHtml(_ratibiUrl)}" target="_blank" rel="noopener noreferrer" onclick="closeMobileSidebar()"
           class="nav-item w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition text-slate-300 hover:bg-white/10 hover:text-white">
           <span class="flex items-center gap-2.5 truncate">
@@ -2304,7 +2306,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs ${u.active === false ? 'opacity-60' : ''}">
           <div class="min-w-0">
             <p class="font-bold text-slate-900 truncate">${escapeHtml(u.name)} <span class="text-[10px] font-normal text-slate-500">(${escapeHtml(u.roleLabel)})</span></p>
-            <p class="text-[11px] font-mono text-[#0f2942] mt-0.5">User: <strong>${escapeHtml(u.username)}</strong> | Pass: <strong>${escapeHtml(u.password)}</strong></p>
+            <p class="text-[11px] font-mono text-[#0f2942] mt-0.5">User: <strong>${escapeHtml(u.username)}</strong> | Pass: <strong title="مخفية للأمان — استخدم زر النسخ أو التعديل">••••••••</strong></p>
           </div>
           <div class="flex items-center gap-1 shrink-0">
             <button type="button" onclick="copyText('اسم المستخدم: ${escapeHtml(u.username)}\nكلمة المرور: ${escapeHtml(u.password)}')" class="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-teal-50 text-teal-700" title="نسخ بيانات الدخول"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
@@ -4105,14 +4107,14 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       });
     }
 
-    function deleteLetterById(letterId) {
+    function deleteLetterById(letterId, _confirmed = false) {
       const l = (state.letters || []).find(x => x.id === letterId);
       if (!l) return;
       if (!currentUser || (currentUser.role !== 'manager' && !hasPerm('canIssueLetters'))) {
         showToast('ليست لديك صلاحية حذف الكتب', 'error');
         return;
       }
-      if (!confirm(`نقل الكتاب رقم (${l.bookNo}) إلى سلة المحذوفات لمدة 30 يوماً؟\nالموضوع: ${l.subject}\n(يمكنك استعادته في أي وقت خلال 30 يوماً)`)) return;
+      if (typeof appConfirm === 'function' && !_confirmed) { appConfirm(`نقل الكتاب رقم (${l.bookNo}) إلى سلة المحذوفات لمدة 30 يوماً؟\nالموضوع: ${l.subject}\n(يمكنك استعادته في أي وقت خلال 30 يوماً)`, () => deleteLetterById(letterId, true), 'نقل إلى سلة المحذوفات', 'نعم، نقل'); return; }
       purgeExpiredTrashLetters();
       state.settings.trashLetters.unshift({
         letter: l,
@@ -4150,7 +4152,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       }
       const item = state.settings.trashLetters[idx];
       if (!item || !item.letter) return;
-      if (!confirm(`حذف نهائي لا يمكن التراجع عنه للكتاب رقم (${item.letter.bookNo})؟`)) return;
+      if (typeof appConfirm === 'function' && !_confirmed) { appConfirm(`حذف نهائي لا يمكن التراجع عنه للكتاب رقم (${item.letter.bookNo})؟`, () => permanentlyDeleteTrashedLetter(letterId, true), 'حذف نهائي', 'حذف نهائياً'); return; }
       state.settings.trashLetters.splice(idx, 1);
       addAudit('حذف نهائي لكتاب', `الكتاب رقم ${item.letter.bookNo}: ${item.letter.subject}`);
       saveState();
@@ -7681,11 +7683,11 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       });
     }
 
-    function deleteCustomSmartTemplate(tplId) {
+    function deleteCustomSmartTemplate(tplId, _confirmed = false) {
       if (!Array.isArray(state.settings.customSmartTemplates)) return;
       const target = state.settings.customSmartTemplates.find(x => x.id === tplId);
       if (!target) return;
-      if (!confirm(`هل تريد حذف القالب «${target.title}»؟`)) return;
+      if (typeof appConfirm === 'function' && !_confirmed) { appConfirm(`هل تريد حذف القالب «${target.title}»؟`, () => deleteCustomSmartTemplate(tplId, true), 'حذف قالب'); return; }
       state.settings.customSmartTemplates = state.settings.customSmartTemplates.filter(x => x.id !== tplId);
       addAudit('حذف قالب أمر إداري', target.title);
       saveState();

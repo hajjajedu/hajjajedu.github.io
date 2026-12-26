@@ -345,12 +345,20 @@ function openOpsMaintModal() {
         const compressed = (typeof compressImageFileForUpload === 'function')
           ? await compressImageFileForUpload(fileInput.files[0], 1000, 0.65)
           : fileInput.files[0];
-        photoData = await new Promise(res => {
-          const fr = new FileReader();
-          fr.onload = () => res(fr.result || '');
-          fr.onerror = () => res('');
-          fr.readAsDataURL(compressed);
-        });
+        if (typeof uploadFileToSupabaseStorage === 'function') {
+          try {
+            const uploadedUrl = await uploadFileToSupabaseStorage(compressed);
+            if (uploadedUrl) photoData = uploadedUrl;
+          } catch (_ue) {}
+        }
+        if (!photoData) {
+          photoData = await new Promise(res => {
+            const fr = new FileReader();
+            fr.onload = () => res(fr.result || '');
+            fr.onerror = () => res('');
+            fr.readAsDataURL(compressed);
+          });
+        }
       } catch (err) {}
     }
     const sId = isSchool ? currentUser.entityId : document.getElementById('om-school').value;

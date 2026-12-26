@@ -448,11 +448,14 @@ function openInvIssueVoucherModal(prefillSchoolId = '', prefillNote = '', fromRe
   });
 }
 
-function deleteInvVoucher(vId) {
+function deleteInvVoucher(vId, _confirmed = false) {
   const store = ensureInvStore();
   const v = store.vouchers.find(x => x.id === vId);
   if (!v) return;
-  if (!confirm(`هل تريد حذف السند ${v.voucherNo} وإرجاع الكميات إلى رصيد المخزن؟`)) return;
+  if (typeof appConfirm === 'function' && !_confirmed) {
+    appConfirm(`هل تريد حذف السند ${v.voucherNo} وإرجاع الكميات إلى رصيد المخزن؟`, () => deleteInvVoucher(vId, true), 'إلغاء سند صرف');
+    return;
+  }
   (v.lines || []).forEach(l => {
     const it = store.items.find(x => x.id === l.itemId);
     if (it) {
