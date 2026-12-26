@@ -1,13 +1,13 @@
-const CACHE_NAME = 'hajjaj-edu-v9-0';
+const CACHE_NAME = 'hajjaj-edu-v9-1';
 const APP_SHELL = [
   './',
   './index.html',
-  './app.css?v=9.0',
-  './ops_sync.js?v=9.0',
-  './app.js?v=9.0',
-  './ops.js?v=9.0',
-  './inventory.js?v=9.0',
-  './registry.js?v=9.0',
+  './app.css?v=9.1',
+  './ops_sync.js?v=9.1',
+  './app.js?v=9.1',
+  './ops.js?v=9.1',
+  './inventory.js?v=9.1',
+  './registry.js?v=9.1',
   './manifest.json',
   './favicon.png',
   './icon-192.png',
@@ -77,4 +77,26 @@ self.addEventListener('notificationclick', event => {
       if (clients.openWindow) return clients.openWindow('./');
     })
   );
+});
+
+
+// V9.1: Stale-while-revalidate cache for CDN assets on weak mobile connections
+const CDN_CACHE_HOSTS = ['cdn.tailwindcss.com', 'unpkg.com', 'cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+self.addEventListener('fetch', event => {
+  try {
+    const url = new URL(event.request.url);
+    if (event.request.method !== 'GET') return;
+    if (!CDN_CACHE_HOSTS.some(h => url.hostname.includes(h))) return;
+    event.respondWith(
+      caches.open(CACHE_NAME).then(cache =>
+        cache.match(event.request).then(cached => {
+          const networkFetch = fetch(event.request).then(resp => {
+            if (resp && resp.status === 200) cache.put(event.request, resp.clone());
+            return resp;
+          }).catch(() => cached);
+          return cached || networkFetch;
+        })
+      )
+    );
+  } catch (e) {}
 });

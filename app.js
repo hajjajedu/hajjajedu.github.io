@@ -228,6 +228,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       }
       if (!skipCloud && typeof scheduleCloudPush === 'function') {
         scheduleCloudPush();
+        if (typeof v9ScheduleOpsTablesPush === 'function') v9ScheduleOpsTablesPush();
       }
     }
 
@@ -1746,6 +1747,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         ? _activeSchools.filter(s => !((_latestCir.readBy || []).includes(s.id) || (_latestCir.readBy || []).includes(s.name))).length
         : 0;
       container.innerHTML = `
+        ${typeof v9BuildRoleDashboardBanner === 'function' ? v9BuildRoleDashboardBanner() : ''}
         ${currentUser.role === 'manager' || currentUser.role === 'deputy' ? `
         <div class="rounded-2xl bg-gradient-to-l from-[#0f2942] via-[#153a5e] to-[#0d9488] text-white p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
           <div>
@@ -6508,6 +6510,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const _prevLettersSnap = state.letters ? state.letters.slice() : [];
         state.letters = (letterRows || []).map(r => r.data).filter(Boolean);
         if (typeof notifyOnNewCloudLetters === 'function') notifyOnNewCloudLetters(_prevLettersSnap, state.letters);
+        if (typeof v9PullAllOpsTables === 'function') { await v9PullAllOpsTables().catch(() => {}); }
         state.circulars = (circRows || []).map(r => r.data).filter(Boolean);
         state.messages = (msgRows || []).map(r => r.data).filter(Boolean);
         state.forms = (formRows || []).map(r => r.data).filter(Boolean);

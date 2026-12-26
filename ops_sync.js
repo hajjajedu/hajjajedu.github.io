@@ -193,3 +193,152 @@ async function v9SyncOpsTable(tableName, rows) {
     return false;
   }
 }
+
+// ---------- 5. Debounced Live Sync for Dedicated Ops Tables (V9.1) ----------
+let _v9PushTimer = null;
+
+function v9ScheduleOpsTablesPush() {
+  if (_v9PushTimer) clearTimeout(_v9PushTimer);
+  _v9PushTimer = setTimeout(() => { v9PushAllOpsTables(); }, 1800);
+}
+
+async function v9PushAllOpsTables() {
+  if (!state || !state.settings) return;
+  const ok = await v9CheckOpsTables();
+  if (!ok) return;
+  const s = state.settings;
+  if (Array.isArray(s.opsStaffing) && s.opsStaffing.length) await v9SyncOpsTable('ops_staffing', s.opsStaffing);
+  if (Array.isArray(s.opsMaintenance) && s.opsMaintenance.length) await v9SyncOpsTable('ops_maintenance', s.opsMaintenance);
+  if (Array.isArray(s.opsLeaves) && s.opsLeaves.length) await v9SyncOpsTable('ops_leaves', s.opsLeaves);
+  if (Array.isArray(s.opsStats) && s.opsStats.length) await v9SyncOpsTable('ops_stats', s.opsStats);
+  if (s.opsInventory && typeof s.opsInventory === 'object') {
+    const invRows = [
+      ...(s.opsInventory.items || []).map(x => ({ ...x, id: 'item:' + (x.id || ''), _kind: 'item' })),
+      ...(s.opsInventory.vouchers || []).map(x => ({ ...x, id: 'voucher:' + (x.id || ''), _kind: 'voucher' })),
+      ...(s.opsInventory.requests || []).map(x => ({ ...x, id: 'req:' + (x.id || ''), _kind: 'request' }))
+    ];
+    if (invRows.length) await v9SyncOpsTable('ops_inventory', invRows);
+  }
+}
+
+async function v9PullAllOpsTables() {
+  const ok = await v9CheckOpsTables();
+  if (!ok || !state || !state.settings) return false;
+  const hdr = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY };
+  const fetchRows = async tbl => {
+    try {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/${tbl}?select=id,data`, { headers: hdr });
+      if (!r.ok) return null;
+      return await r.json();
+    } catch (e) { return null; }
+  };
+  let updated = false;
+  const [stf, mnt, lvs, sts, inv] = await Promise.all([
+    fetchRows('ops_staffing'), fetchRows('ops_maintenance'), fetchRows('ops_leaves'),
+    fetchRows('ops_stats'), fetchRows('ops_inventory')
+  ]);
+  if (Array.isArray(stf) && stf.length) { state.settings.opsStaffing = stf.map(r => r.data).filter(Boolean); updated = true; }
+  if (Array.isArray(mnt) && mnt.length) { state.settings.opsMaintenance = mnt.map(r => r.data).filter(Boolean); updated = true; }
+  if (Array.isArray(lvs) && lvs.length) { state.settings.opsLeaves = lvs.map(r => r.data).filter(Boolean); updated = true; }
+  if (Array.isArray(sts) && sts.length) { state.settings.opsStats = sts.map(r => r.data).filter(Boolean); updated = true; }
+  if (Array.isArray(inv) && inv.length) {
+    if (!state.settings.opsInventory) state.settings.opsInventory = { items: [], vouchers: [], requests: [], seq: 1 };
+    const items = [], vouchers = [], requests = [];
+    inv.forEach(r => {
+      const d = r.data || {};
+      const cleanId = String(d.id || '').replace(/^(item|voucher|req):/, '');
+      const cleanObj = { ...d, id: cleanId };
+      delete cleanObj._kind;
+      if (d._kind === 'item') items.push(cleanObj);
+      else if (d._kind === 'voucher') vouchers.push(cleanObj);
+      else if (d._kind === 'request') requests.push(cleanObj);
+    });
+    if (items.length) state.settings.opsInventory.items = items;
+    if (vouchers.length) state.settings.opsInventory.vouchers = vouchers;
+    if (requests.length) state.settings.opsInventory.requests = requests;
+    updated = true;
+  }
+  return updated;
+}
+
+// ---------- 6. Role-Specific Smart Dashboard Card (V9.1) ----------
+function v9BuildRoleDashboardBanner() {
+  if (!currentUser || !state) return '';
+  const st = state.settings || {};
+  const letters = state.letters || [];
+  const pendingEndorse = letters.filter(l => l.direction === 'incoming' && l.status === 'pending_endorsement').length;
+  const maintNew = (st.opsMaintenance || []).filter(m => m.status === 'جديد').length;
+  const invItems = (st.opsInventory && st.opsInventory.items) || [];
+  const invLow = invItems.filter(it => (Number(it.balance) || 0) <= (Number(it.minAlert) || 0)).length;
+  const invReqs = ((st.opsInventory && st.opsInventory.requests) || []).filter(r => r.status === 'قيد الانتظار').length;
+  const goTab = t => `activeTab='${t}'; renderSidebar(); renderCurrentTab();`;
+
+  if (currentUser.role === 'manager') {
+    return `
+      <div class="glass-card rounded-2xl p-4 mb-4 border-r-4 border-r-[#0f2942]">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="text-xs font-extrabold text-[#0f2942] flex items-center gap-1.5"><i data-lucide="zap" class="w-4 h-4 text-teal-600"></i><span>النبض الميداني اليوم — تنبيهات فورية</span></div>
+          <span class="text-[10px] font-bold text-slate-400">اضغط على أي بطاقة للانتقال المباشر</span>
+        </div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <button type="button" onclick="${goTab('ops_registry')}" class="text-right p-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 transition">
+            <div class="text-[11px] font-bold text-amber-800">بانتظار توجيه المدير</div>
+            <div class="text-xl font-black text-amber-700 mt-0.5">${pendingEndorse}</div>
+          </button>
+          <button type="button" onclick="${goTab('ops_maintenance')}" class="text-right p-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 transition">
+            <div class="text-[11px] font-bold text-rose-800">بلاغات صيانة جديدة</div>
+            <div class="text-xl font-black text-rose-700 mt-0.5">${maintNew}</div>
+          </button>
+          <button type="button" onclick="${goTab('ops_inventory')}" class="text-right p-3 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 transition">
+            <div class="text-[11px] font-bold text-sky-800">طلبات تجهيز معلقة</div>
+            <div class="text-xl font-black text-sky-700 mt-0.5">${invReqs}</div>
+          </button>
+          <button type="button" onclick="${goTab('ops_inventory')}" class="text-right p-3 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 transition">
+            <div class="text-[11px] font-bold text-teal-800">مواد قريبة من النفاد</div>
+            <div class="text-xl font-black text-teal-700 mt-0.5">${invLow}</div>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  if (currentUser.role === 'division') {
+    const nm = String(currentUser.name || '');
+    if (/تجهيز|التجهيز|مخزن|المخزن|مخازن/.test(nm)) {
+      return `
+        <div class="glass-card rounded-2xl p-4 mb-4 border-r-4 border-r-teal-600 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-sm font-extrabold text-slate-900">ملخص وحدة التجهيزات والمخزن اليوم</div>
+            <div class="text-xs text-slate-600 mt-0.5">مواد قريبة من النفاد: <strong class="text-rose-600">${invLow}</strong> • طلبات مدارس بالانتظار: <strong class="text-amber-600">${invReqs}</strong></div>
+          </div>
+          <button type="button" onclick="${goTab('ops_inventory')}" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">فتح تجهيزات ومخزن القسم</button>
+        </div>`;
+    }
+    if (/الابنية|الأبنية|ابنية|أبنية/.test(nm)) {
+      const unpinned = (state.schools || []).filter(sc => !sc.lat || !sc.lng).length;
+      return `
+        <div class="glass-card rounded-2xl p-4 mb-4 border-r-4 border-r-rose-500 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-sm font-extrabold text-slate-900">ملخص وحدة الأبنية المدرسية اليوم</div>
+            <div class="text-xs text-slate-600 mt-0.5">بلاغات صيانة جديدة: <strong class="text-rose-600">${maintNew}</strong> • مدارس بدون موقع على الخريطة: <strong class="text-amber-600">${unpinned}</strong></div>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="${goTab('ops_maintenance')}" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">بلاغات الصيانة</button>
+            <button type="button" onclick="${goTab('v7_map')}" class="px-3.5 py-2 rounded-xl bg-[#0f2942] text-white text-xs font-bold">الخريطة</button>
+          </div>
+        </div>`;
+    }
+    if (/صادر|وارد|الصادر|الوارد|أرشفة|ارشفة|الأرشفة|قلم/.test(nm)) {
+      const archCount = letters.filter(l => l.status === 'archived' || l.archiveMeta).length;
+      return `
+        <div class="glass-card rounded-2xl p-4 mb-4 border-r-4 border-r-amber-500 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-sm font-extrabold text-slate-900">ملخص وحدة الصادر والوارد والأرشفة اليوم</div>
+            <div class="text-xs text-slate-600 mt-0.5">بانتظار توجيه المدير: <strong class="text-amber-600">${pendingEndorse}</strong> • كتب مؤرشفة: <strong class="text-teal-700">${archCount}</strong></div>
+          </div>
+          <button type="button" onclick="${goTab('ops_registry')}" class="px-4 py-2 rounded-xl bg-[#0f2942] text-white text-xs font-bold">فتح الصادر والوارد والأرشفة</button>
+        </div>`;
+    }
+  }
+  return '';
+}
