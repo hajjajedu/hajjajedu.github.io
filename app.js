@@ -872,7 +872,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       { id: 'ops_maintenance', label: 'صيانة وأبنية المدارس', shortLabel: 'الصيانة', icon: 'wrench', defaultOn: false },
       { id: 'ops_leaves', label: 'إدارة الغيابات والإجازات', shortLabel: 'الإجازات', icon: 'calendar-off', defaultOn: false },
       { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', shortLabel: 'ملف مدرسة', icon: 'building', defaultOn: false },
-      { id: 'ops_stats', label: 'بوابة الإحصاءات والامتحانات', shortLabel: 'الإحصاءات', icon: 'bar-chart-3', defaultOn: false }
+      { id: 'ops_stats', label: 'بوابة الإحصاءات والامتحانات', shortLabel: 'الإحصاءات', icon: 'bar-chart-3', defaultOn: false },
+      { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', shortLabel: 'التجهيزات', icon: 'package', defaultOn: false }
     ];
 
     function getDefaultTabVisibleForDivision(tabId, entityId) {
@@ -883,6 +884,12 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         const div = (state.divisions || []).find(d => d.id === entityId);
         if (div && /الابنية|الأبنية|ابنية|أبنية/.test(String(div.name || ''))) return true;
         if (!entityId && typeof isBuildingsUnitUser === 'function' && isBuildingsUnitUser()) return true;
+        return false;
+      }
+      if (tabId === 'ops_inventory') {
+        const div = (state.divisions || []).find(d => d.id === entityId);
+        if (div && /تجهيز|التجهيز|مخزن|المخزن|مخازن/.test(String(div.name || ''))) return true;
+        if (!entityId && typeof isSupplyUnitUser === 'function' && isSupplyUnitUser()) return true;
         return false;
       }
       if (tabId === 'audit') {
@@ -957,7 +964,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
       { id: 'admin_calendar', label: 'التقويم الإداري', shortLabel: 'التقويم', icon: 'calendar-days', defaultOn: true },
       { id: 'portals', label: 'التعميمات والتواصل', shortLabel: 'التواصل', icon: 'messages-square', defaultOn: true },
       { id: 'ops_maintenance', label: 'بلاغات الصيانة والأعطال', shortLabel: 'الصيانة', icon: 'wrench', defaultOn: true },
-      { id: 'ops_stats', label: 'إحصائية المدرسة', shortLabel: 'الإحصائية', icon: 'bar-chart-3', defaultOn: true }
+      { id: 'ops_stats', label: 'إحصائية المدرسة', shortLabel: 'الإحصائية', icon: 'bar-chart-3', defaultOn: true },
+      { id: 'ops_inventory', label: 'تجهيزات وطلبات المدرسة', shortLabel: 'التجهيزات', icon: 'package', defaultOn: true }
     ];
 
     const STAFF_WINDOW_DEFS = [
@@ -1280,6 +1288,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'ops_leaves', label: 'الغيابات والإجازات', icon: 'calendar-off' },
           { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', icon: 'building' },
           { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' },
+          { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', icon: 'package' },
           { id: 'portals', label: 'بوابات التواصل والتعميمات', icon: 'messages-square' },
           ...(hasPerm('canManageEntities') ? [{ id: 'divisions', label: 'بوابة الوحدات والشُعب واليوزرات', icon: 'building-2' }] : []),
           ...(hasPerm('canManageEntities') ? [{ id: 'schools', label: 'بوابة المدارس واليوزرات', icon: 'school' },
@@ -1312,7 +1321,8 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
           { id: 'ops_maintenance', label: 'صيانة وأبنية المدارس', icon: 'wrench' },
           { id: 'ops_leaves', label: 'الغيابات والإجازات', icon: 'calendar-off' },
           { id: 'ops_school_profile', label: 'ملف المدرسة الشامل', icon: 'building' },
-          { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' }
+          { id: 'ops_stats', label: 'الإحصاءات والامتحانات', icon: 'bar-chart-3' },
+          { id: 'ops_inventory', label: 'تجهيزات ومخزن القسم', icon: 'package' }
         ];
         return divNavCatalog.filter(it => isTabVisibleForDivision(it.id, currentUser.entityId));
       }
@@ -1336,6 +1346,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         { id: 'school_upload', label: 'رفع كتاب رسمي للقسم', icon: 'upload-cloud' },
         { id: 'ops_maintenance', label: 'بلاغات الصيانة والأعطال', icon: 'wrench' },
         { id: 'ops_stats', label: 'إحصائية المدرسة', icon: 'bar-chart-3' },
+        { id: 'ops_inventory', label: 'تجهيزات وطلبات المدرسة', icon: 'package' },
         { id: 'tracker', label: 'وين وصل كتابي؟', icon: 'git-commit-horizontal' },
         { id: 'forms_library', label: 'مركز الاستمارات والضوابط', icon: 'folder-open' },
         { id: 'admin_calendar', label: 'التقويم الإداري', icon: 'calendar-days' },
@@ -1646,6 +1657,10 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
         titleEl.textContent = 'ملف المدرسة الشامل';
         subEl.textContent = 'عرض موحد لكل بيانات المدرسة وملاكها وصيانتها وكتبها وزيارات المشرفين';
         renderOpsSchoolProfileView(mainEl);
+      } else if (activeTab === 'ops_inventory') {
+        titleEl.textContent = 'تجهيزات ومخزن قسم تربية الحجاج';
+        subEl.textContent = 'إدارة المخزن الرئيسي، سندات الصرف والتوزيع بوصل رسمي A4، طلبات المدارس، وتقارير الجرد';
+        renderOpsInventoryView(mainEl);
       } else if (activeTab === 'ops_stats') {
         titleEl.textContent = 'بوابة الإحصاءات والقبول والامتحانات';
         subEl.textContent = 'تجميع إحصاءات الطلاب والصفوف ونسب النجاح لجميع المدارس وتصديرها للمديرية العامة';
@@ -3106,7 +3121,7 @@ const STORAGE_KEY = 'dept_gov_system_hajaj_v1';
               <tbody class="divide-y divide-slate-100">
                 ${(() => {
                   const allDivs = state.divisions || [];
-                  if (allDivs.length === 0) return '<tr><td colspan="21" class="text-center py-6 text-slate-400">لا توجد شُعب أو وحدات مضافة بعد.</td></tr>';
+                  if (allDivs.length === 0) return '<tr><td colspan="22" class="text-center py-6 text-slate-400">لا توجد شُعب أو وحدات مضافة بعد.</td></tr>';
                   const mainDivs = allDivs.filter(d => getDivKind(d) === 'شعبة' && !d.parentDivisionId);
                   const ordered = [];
                   mainDivs.forEach(d => {
